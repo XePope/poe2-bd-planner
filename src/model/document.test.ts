@@ -5,6 +5,7 @@ import {
   addSupport,
   createDefaultDocument,
   duplicateStage,
+  moveSkill,
   normalizeDocument,
   patchSupport,
   serializeBuild,
@@ -79,6 +80,27 @@ describe('多阶段复用同一个 id', () => {
     expect(doc.skills).toHaveLength(2)
     expect(doc.skills[0].level_interval).toEqual(early.level_interval)
     expect(doc.skills[1].level_interval).toEqual(late.level_interval)
+  })
+})
+
+describe('技能组排序', () => {
+  it('拖动技能只重排当前阶段，不改变其他阶段的记录和下标映射', () => {
+    const doc = createDefaultDocument()
+    const early = doc.planner.stages[0]
+    const late = doc.planner.stages[2]
+    const a = addSkill(doc, early.id, 'Metadata/Items/Gems/SkillGemSpark')!
+    const b = addSkill(doc, early.id, 'Metadata/Items/Gems/SkillGemFrostbolt')!
+    const c = addSkill(doc, early.id, 'Metadata/Items/Gems/SkillGemFireball')!
+    addSkill(doc, late.id, 'Metadata/Items/Gems/SkillGemSpark')
+
+    const remap = moveSkill(doc, early.id, a, c)
+    expect(remap).toEqual({ [a]: c, [b]: a, [c]: b })
+    expect(stageEntries(doc, early.id)?.skills.map((row) => row.skill.id)).toEqual([
+      'Metadata/Items/Gems/SkillGemFrostbolt',
+      'Metadata/Items/Gems/SkillGemFireball',
+      'Metadata/Items/Gems/SkillGemSpark',
+    ])
+    expect(stageEntries(doc, late.id)?.skills.map((row) => row.index)).toEqual([3])
   })
 })
 

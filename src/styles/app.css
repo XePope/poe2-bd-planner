@@ -165,6 +165,8 @@ main.dual {
 }
 .aura-item:hover { background: var(--bg); }
 .aura-item.active { background: var(--accent); }
+.aura-item.dragging { opacity: 0.45; }
+.aura-item.drop-target { outline: 1px dashed var(--accent2); outline-offset: -2px; }
 .aura-item .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent2); flex-shrink: 0; }
 .aura-item .dot.empty { background: var(--muted); }
 .aura-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

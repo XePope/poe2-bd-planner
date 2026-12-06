@@ -752,6 +752,37 @@ export function deleteSkill(doc: BuildDocument, skillId: string): void {
   doc.skills.splice(index, 1)
 }
 
+/** 把 source 技能移动到 target 的位置；只重排当前阶段可见的技能，不改变其他阶段的记录。返回旧下标→新下标的映射。 */
+export function moveSkill(doc: BuildDocument, stageId: string, sourceId: string, targetId: string): Record<string, string> | null {
+  const stage = plannerStage(doc, stageId)
+  if (!stage) {
+    return null
+  }
+  const source = skillIndex(doc, sourceId)
+  const target = skillIndex(doc, targetId)
+  if (source < 0 || target < 0 || source === target) {
+    return null
+  }
+  const slots = stageEntries(doc, stageId)?.skills.map((row) => row.index) ?? []
+  const from = slots.indexOf(source)
+  const to = slots.indexOf(target)
+  if (from < 0 || to < 0) {
+    return null
+  }
+  const originals = slots.map((index) => doc.skills[index])
+  const ordered = [...originals]
+  const [moved] = ordered.splice(from, 1)
+  ordered.splice(to, 0, moved)
+  const remap: Record<string, string> = {}
+  slots.forEach((index, position) => {
+    remap[String(index)] = String(slots[ordered.indexOf(originals[position])])
+  })
+  slots.forEach((index, position) => {
+    doc.skills[index] = ordered[position]
+  })
+  return remap
+}
+
 export function addSupport(doc: BuildDocument, skillId: string, gemId: string): void {
   const index = skillIndex(doc, skillId)
   if (index < 0 || !gemId) {

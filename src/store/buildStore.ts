@@ -10,6 +10,7 @@ import {
   deleteSupport,
   duplicateStage,
   lookupFromGame,
+  moveSkill,
   moveStage,
   patchEquipment,
   patchSkill,
@@ -68,6 +69,7 @@ interface BuildState {
   addSkill: (stageId: string, gemId: string) => void
   patchSkill: (stageId: string, skillId: string, patch: Partial<Pick<BuildSkill, 'id' | 'gem_level'>>) => void
   deleteSkill: (stageId: string, skillId: string) => void
+  moveSkill: (stageId: string, sourceId: string, targetId: string) => void
   addSupport: (stageId: string, skillId: string, gemId: string) => void
   patchSupport: (stageId: string, skillId: string, slot: number, patch: { id?: string; gem_level?: number }) => void
   deleteSupport: (stageId: string, skillId: string, slot: number) => void
@@ -177,6 +179,12 @@ export const useBuildStore = create<BuildState>()(immer((set) => ({
     deleteSkill(state.doc, skillId)
     if (state.skillId === skillId) {
       state.skillId = firstSkillId(state.doc, stageId)
+    }
+  }),
+  moveSkill: (stageId, sourceId, targetId) => set((state) => {
+    const remap = moveSkill(state.doc, stageId, sourceId, targetId)
+    if (remap && state.skillId && remap[state.skillId]) {
+      state.skillId = remap[state.skillId]
     }
   }),
   addSupport: (stageId, skillId, gemId) => set((state) => {

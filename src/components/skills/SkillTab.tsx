@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type DragEvent } from 'react'
 import { gemTitle, type Catalog, type CatalogLanguage } from '../../data/catalog'
 import { defaultGemCategory, gemTierLabel } from '../../data/gemCutting'
 import { useGameData } from '../../data/GameDataContext'
@@ -29,6 +29,7 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
   const addSkill = useBuildStore((state) => state.addSkill)
   const patchSkill = useBuildStore((state) => state.patchSkill)
   const deleteSkill = useBuildStore((state) => state.deleteSkill)
+  const moveSkill = useBuildStore((state) => state.moveSkill)
   const addSupport = useBuildStore((state) => state.addSupport)
   const patchSupport = useBuildStore((state) => state.patchSupport)
   const deleteSupport = useBuildStore((state) => state.deleteSupport)
@@ -37,6 +38,8 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
   const [supportSlot, setSupportSlot] = useState<number | null>(null)
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null)
 
   const skills = stage ? stageEntries(doc, stage.id)?.skills ?? [] : []
   const selected = skills.find((item) => String(item.index) === skillId) ?? null
@@ -79,6 +82,17 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
     closePick()
   }
 
+  const onDropSkill = (event: DragEvent<HTMLDivElement>, targetId: string) => {
+    event.preventDefault()
+    const sourceId = event.dataTransfer.getData('text/plain') || draggingId
+    setDraggingId(null)
+    setDropTargetId(null)
+    if (!sourceId || !skills.some((item) => String(item.index) === sourceId) || sourceId === targetId) {
+      return
+    }
+    moveSkill(stage.id, sourceId, targetId)
+  }
+
   return (
     <div className="tab-pane">
       <InfoBanner>
@@ -88,11 +102,31 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
       <main className="dual">
         <div className="panel">
           <div className="panel-title">技能组</div>
-          {skills.map((item) => (
+          {skills.map((item) => {
+            const id = String(item.index)
+            return (
             <div
               key={item.index}
-              className={`aura-item${String(item.index) === skillId ? ' active' : ''}`}
-              onClick={() => selectSkill(String(item.index))}
+              draggable
+              className={`aura-item${id === skillId ? ' active' : ''}${draggingId === id ? ' dragging' : ''}${dropTargetId === id && draggingId !== id ? ' drop-target' : ''}`}
+              title="拖动调整技能组顺序"
+              onClick={() => selectSkill(id)}
+              onDragStart={(event) => {
+                event.dataTransfer.setData('text/plain', id)
+                event.dataTransfer.effectAllowed = 'move'
+                setDraggingId(id)
+              }}
+              onDragOver={(event) => {
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                setDropTargetId(id)
+              }}
+              onDragLeave={() => setDropTargetId((current) => (current === id ? null : current))}
+              onDrop={(event) => onDropSkill(event, id)}
+              onDragEnd={() => {
+                setDraggingId(null)
+                setDropTargetId(null)
+              }}
             >
               <span className="dot" />
               <span className="name">
@@ -110,7 +144,8 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
                 ✕
               </span>
             </div>
-          ))}
+            )
+          })}
           <button
             type="button"
             className="add-btn"
