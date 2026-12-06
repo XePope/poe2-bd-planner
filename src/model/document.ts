@@ -1,0 +1,1021 @@
+import type { TreeData } from '@poe2-toolkit/tree-core'
+import type { PassiveIdIndex } from '../data/passiveIds'
+import { MAX_GEM_LEVEL, MAX_SUPPORTS } from './slots'
+
+export const DRAFT_KEY = 'poe2-bd-planner:document'
+
+/** 等级区间。官方字段 `level_interval` 可以是数组，也可以是单个等级（从该等级到 100）。省略表示不限等级。 */
+export type LevelInterval = [number, number]
+
+/**
+ * 规划器专属的阶段归属。游戏不读这个字段。
+ * 阶段之间靠它隔离记录，等级区间只负责游戏里的等级显示。
+ */
+export type StageOwned = {
+  planner_stage_id?: string
+  /** 导出合并共用天赋时写入，导入时展开为逐阶段记录；展开后从内部对象移除。 */
+  planner_shared_stages?: string[]
+}
+
+export interface BuildPassive extends StageOwned {
+  id: string
+  level_interval?: LevelInterval
+  weapon_set?: 1 | 2
+  additional_text?: string
+}
+
+export interface BuildSupport {
+  id: string
+  level_interval?: LevelInterval
+  additional_text?: string
+  /** 辅助宝石等级。游戏的 Build 不读这个字段。 */
+  gem_level?: number
+}
+
+export interface BuildSkill extends StageOwned {
+  id: string
+  level_interval?: LevelInterval
+  additional_text?: string
+  support_skills?: BuildSupport[]
+  /** 技能宝石等级。游戏的 Build 不读这个字段。 */
+  gem_level?: number
+}
+
+export interface BuildInventorySlot extends StageOwned {
+  inventory_id: string
+  slot_x?: number
+  slot_y?: number
+  level_interval?: LevelInterval
+  unique_name?: string
+  additional_text?: string
+}
+
+/** 阶段名称和说明。记录通过 planner_stage_id 归属到阶段，等级区间只用于游戏显示。 */
+export interface PlannerStage {
+  id: string
+  name: string
+  notes: string
+  level_interval: LevelInterval
+}
+
+/**
+ * 官方 Build 没有落点的内容。
+ * 职业 id 在还没选升华时放在这里；阶段名称和说明也在这里。
+ * 游戏读取 .build 时不使用这个对象。
+ */
+export interface PlannerData {
+  /** 职业 id，与天赋树 classes[].name 相同，也是升华 id 的前缀。例如 Monk。 */
+  class: string
+  stages: PlannerStage[]
+}
+
+/**
+ * 存档就是 Build Planner 的 Build 对象。
+ * ascendancy 用升华 id，职业名加序号，例如 Monk1。
+ * passives 的 id 用 PassiveSkills 表的字符串，例如 dexterity46。
+ * skills 的 id 用 BaseItemTypes 表的 id。
+ * inventory_slots 的 inventory_id 用 BuildPlannerInventories 指向的 Inventories id，例如 Weapon1、Offhand1。
+ */
+export interface BuildDocument {
+  name: string
+  author?: string
+  link?: string
+  description?: string
+  ascendancy?: string
+  passives: BuildPassive[]
+  skills: BuildSkill[]
+  inventory_slots: BuildInventorySlot[]
+  planner: PlannerData
+}
+
+export interface BuildLookup {
+  classByInternalId: Readonly<Record<string, string>>
+  nameByInternalId: Readonly<Record<string, string>>
+  internalByName: Readonly<Record<string, string>>
+  passiveIdBySkill: Readonly<Record<number, string>>
+  skillByPassiveId: Readonly<Record<string, number>>
+}
+
+export interface StageEntries {
+  stage: PlannerStage
+  passives: BuildPassive[]
+  skills: { index: number; skill: BuildSkill }[]
+  slots: BuildInventorySlot[]
+}
+
+export class DocumentError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'DocumentError'
+  }
+}
+
+export function newId(): string {
+  return crypto.randomUUID()
+}
+
+export function lookupFromGame(tree: TreeData | null, passiveIds: PassiveIdIndex): BuildLookup {
+  const classByInternalId: Record<string, string> = {}
+  const nameByInternalId: Record<string, string> = {}
+  const internalByName: Record<string, string> = {}
+  for (const klass of tree?.classes ?? []) {
+    for (const ascendancy of klass.ascendancies) {
+      internalByName[ascendancy.id] = ascendancy.internalId ?? ''
+      internalByName[ascendancy.name] = ascendancy.internalId ?? ''
+      if (!ascendancy.internalId) {
+        continue
+      }
+      classByInternalId[ascendancy.internalId] = klass.name
+      nameByInternalId[ascendancy.internalId] = ascendancy.id
+    }
+  }
+  return {
+    classByInternalId,
+    nameByInternalId,
+    internalByName,
+    passiveIdBySkill: passiveIds.bySkill,
+    skillByPassiveId: passiveIds.byPassiveId,
+  }
+}
+
+export function createDefaultDocument(): BuildDocument {
+  return {
+    name: '未命名 BD',
+    passives: [],
+    skills: [],
+    inventory_slots: [],
+    planner: {
+      class: '',
+      stages: [
+        stageRecord('开荒', [1, 20]),
+        stageRecord('过渡', [21, 60]),
+        stageRecord('终局成型', [61, 100]),
+      ],
+    },
+  }
+}
+
+function stageRecord(name: string, levelInterval: LevelInterval, notes = ''): PlannerStage {
+  return { id: newId(), name, notes, level_interval: levelInterval }
+}
+
+export function readInterval(value: unknown): LevelInterval | undefined {
+  if (Array.isArray(value) && value.length >= 2) {
+    const min = Number(value[0])
+    const max = Number(value[1])
+    if (Number.isFinite(min) && Number.isFinite(max)) {
+      return orderedInterval(min, max)
+    }
+  }
+  if (Array.isArray(value) && value.length === 1 && Number.isFinite(Number(value[0]))) {
+    return orderedInterval(Number(value[0]), 100)
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return orderedInterval(value, 100)
+  }
+  return undefined
+}
+
+export function orderedInterval(min: number, max: number): LevelInterval {
+  const a = clampLevel(min)
+  const b = clampLevel(max)
+  return a <= b ? [a, b] : [b, a]
+}
+
+function clampLevel(value: number): number {
+  return Math.min(100, Math.max(0, Math.round(value)))
+}
+
+function sameInterval(a: LevelInterval | undefined, b: LevelInterval | undefined): boolean {
+  if (!a || !b) {
+    return false
+  }
+  return a[0] === b[0] && a[1] === b[1]
+}
+
+function asRecord(value: unknown, label: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new DocumentError(`${label}格式不正确`)
+  }
+  return value as Record<string, unknown>
+}
+
+function asString(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
+function optionalText(value: unknown): string | undefined {
+  const text = asString(value).trim()
+  return text || undefined
+}
+
+export function normalizeDocument(value: unknown, lookup?: BuildLookup): BuildDocument {
+  const row = asRecord(value, 'BD 文件')
+  if (typeof row.name !== 'string') {
+    throw new DocumentError('这不是游戏的 .build 文件')
+  }
+  const planner = normalizePlanner(row.planner, collectIntervals(row))
+  const ascendancy = optionalText(row.ascendancy)
+  if (ascendancy && !planner.class && lookup?.classByInternalId[ascendancy]) {
+    planner.class = lookup.classByInternalId[ascendancy]
+  }
+  const passives = normalizePassives(row.passives)
+  const skills = normalizeSkills(row.skills)
+  const inventory_slots = normalizeSlots(row.inventory_slots)
+  expandSharedPassives(planner, passives)
+  assignStageOwnership(planner, passives, skills, inventory_slots)
+  return {
+    name: row.name.trim() || '未命名 BD',
+    ...(optionalText(row.author) ? { author: optionalText(row.author) } : {}),
+    ...(optionalText(row.link) ? { link: optionalText(row.link) } : {}),
+    ...(optionalText(row.description) ? { description: optionalText(row.description) } : {}),
+    ...(ascendancy ? { ascendancy } : {}),
+    passives,
+    skills,
+    inventory_slots,
+    planner,
+  }
+}
+
+type StageOwnedRecord = StageOwned & { level_interval?: LevelInterval }
+
+/**
+ * 导出时把跨阶段共用的天赋合并成一条，导入时按 planner_shared_stages 展开回每条记录，
+ * 并恢复各自阶段的等级区间。未列出的阶段引用直接忽略。
+ */
+function expandSharedPassives(planner: PlannerData, passives: BuildPassive[]): void {
+  const stageById = new Map(planner.stages.map((stage) => [stage.id, stage]))
+  const expanded: BuildPassive[] = []
+  for (const passive of passives) {
+    const shared = passive.planner_shared_stages
+    delete passive.planner_shared_stages
+    if (!shared?.length) {
+      expanded.push(passive)
+      continue
+    }
+    for (const stageId of shared) {
+      const stage = stageById.get(stageId)
+      if (!stage) {
+        continue
+      }
+      expanded.push({
+        ...structuredClone(passive),
+        planner_stage_id: stageId,
+        level_interval: stage.level_interval,
+      })
+    }
+  }
+  passives.splice(0, passives.length, ...expanded)
+}
+
+/** 旧文件没有阶段标记：按等级区间推断归属，推断不到就归到第一个阶段。 */
+function assignStageOwnership(planner: PlannerData, ...lists: StageOwnedRecord[][]): void {
+  const ids = new Set(planner.stages.map((stage) => stage.id))
+  const fallback = planner.stages[0]?.id
+  for (const list of lists) {
+    for (const entry of list) {
+      if (entry.planner_stage_id && ids.has(entry.planner_stage_id)) {
+        continue
+      }
+      const matched = planner.stages.find((stage) => sameInterval(stage.level_interval, entry.level_interval))
+      if (matched) {
+        entry.planner_stage_id = matched.id
+      } else if (fallback) {
+        entry.planner_stage_id = fallback
+      }
+    }
+  }
+}
+
+function collectIntervals(row: Record<string, unknown>): LevelInterval[] {
+  const found: LevelInterval[] = []
+  const lists = [row.passives, row.skills, row.inventory_slots]
+  for (const list of lists) {
+    if (!Array.isArray(list)) {
+      continue
+    }
+    for (const entry of list) {
+      const record = entry && typeof entry === 'object' ? entry as Record<string, unknown> : null
+      const interval = readInterval(record?.level_interval)
+      if (interval && !found.some((item) => sameInterval(item, interval))) {
+        found.push(interval)
+      }
+    }
+  }
+  return found
+}
+
+function normalizePlanner(value: unknown, intervals: LevelInterval[]): PlannerData {
+  const row = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+  const stages = Array.isArray(row.stages)
+    ? row.stages.map((entry, index) => normalizePlannerStage(entry, index)).filter((entry): entry is PlannerStage => Boolean(entry))
+    : []
+  if (!stages.length) {
+    const source = intervals.length ? intervals : [[1, 100] as LevelInterval]
+    for (const interval of source) {
+      stages.push(stageRecord(source.length === 1 ? '全程' : `Lv ${interval[0]}-${interval[1]}`, interval))
+    }
+  }
+  return {
+    class: asString(row.class).trim(),
+    stages,
+  }
+}
+
+function normalizePlannerStage(value: unknown, index: number): PlannerStage | null {
+  if (!value || typeof value !== 'object') {
+    return null
+  }
+  const row = value as Record<string, unknown>
+  const interval = readInterval(row.level_interval) ?? [1, 100]
+  return {
+    id: asString(row.id).trim() || newId(),
+    name: asString(row.name).trim() || `阶段 ${index + 1}`,
+    notes: asString(row.notes),
+    level_interval: interval,
+  }
+}
+
+function clampGem(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(n)) {
+    return 1
+  }
+  return Math.min(MAX_GEM_LEVEL, Math.max(1, Math.round(n)))
+}
+
+function readGemLevel(value: unknown): number | undefined {
+  if (value == null || value === '') {
+    return undefined
+  }
+  const level = clampGem(value)
+  return level === 1 ? undefined : level
+}
+
+function normalizePassives(value: unknown): BuildPassive[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  const out: BuildPassive[] = []
+  for (const entry of value) {
+    const passive = passiveRecord(entry)
+    if (passive) {
+      out.push(passive)
+    }
+  }
+  return out
+}
+
+function passiveRecord(entry: unknown): BuildPassive | null {
+  if (typeof entry === 'string') {
+    const id = entry.trim()
+    return id ? { id } : null
+  }
+  if (!entry || typeof entry !== 'object') {
+    return null
+  }
+  const row = entry as Record<string, unknown>
+  const id = asString(row.id).trim()
+  if (!id) {
+    return null
+  }
+  const passive: BuildPassive = { id }
+  const interval = readInterval(row.level_interval)
+  if (interval) {
+    passive.level_interval = interval
+  }
+  const stageId = asString(row.planner_stage_id).trim()
+  if (stageId) {
+    passive.planner_stage_id = stageId
+  }
+  if (Array.isArray(row.planner_shared_stages)) {
+    const shared = row.planner_shared_stages.map((item) => asString(item).trim()).filter(Boolean)
+    if (shared.length) {
+      passive.planner_shared_stages = shared
+    }
+  }
+  if (row.weapon_set === 1 || row.weapon_set === 2) {
+    passive.weapon_set = row.weapon_set
+  }
+  const text = optionalText(row.additional_text)
+  if (text) {
+    passive.additional_text = text
+  }
+  return passive
+}
+
+function normalizeSkills(value: unknown): BuildSkill[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  const out: BuildSkill[] = []
+  for (const entry of value) {
+    const skill = skillRecord(entry)
+    if (skill) {
+      out.push(skill)
+    }
+  }
+  return out
+}
+
+function skillRecord(entry: unknown): BuildSkill | null {
+  if (typeof entry === 'string') {
+    const id = entry.trim()
+    return id ? { id } : null
+  }
+  if (!entry || typeof entry !== 'object') {
+    return null
+  }
+  const row = entry as Record<string, unknown>
+  const id = asString(row.id).trim()
+  if (!id) {
+    return null
+  }
+  const skill: BuildSkill = { id }
+  const interval = readInterval(row.level_interval)
+  if (interval) {
+    skill.level_interval = interval
+  }
+  const stageId = asString(row.planner_stage_id).trim()
+  if (stageId) {
+    skill.planner_stage_id = stageId
+  }
+  const text = optionalText(row.additional_text)
+  if (text) {
+    skill.additional_text = text
+  }
+  const level = readGemLevel(row.gem_level)
+  if (level) {
+    skill.gem_level = level
+  }
+  const supports = normalizeSupports(row.support_skills)
+  if (supports.length) {
+    skill.support_skills = supports
+  }
+  return skill
+}
+
+function normalizeSupports(value: unknown): BuildSupport[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  const out: BuildSupport[] = []
+  for (const entry of value) {
+    const support = supportRecord(entry)
+    if (support) {
+      out.push(support)
+      if (out.length >= MAX_SUPPORTS) {
+        break
+      }
+    }
+  }
+  return out
+}
+
+function supportRecord(entry: unknown): BuildSupport | null {
+  if (typeof entry === 'string') {
+    const id = entry.trim()
+    return id ? { id } : null
+  }
+  if (!entry || typeof entry !== 'object') {
+    return null
+  }
+  const row = entry as Record<string, unknown>
+  const id = asString(row.id).trim()
+  if (!id) {
+    return null
+  }
+  const support: BuildSupport = { id }
+  const interval = readInterval(row.level_interval)
+  if (interval) {
+    support.level_interval = interval
+  }
+  const text = optionalText(row.additional_text)
+  if (text) {
+    support.additional_text = text
+  }
+  const level = readGemLevel(row.gem_level)
+  if (level) {
+    support.gem_level = level
+  }
+  return support
+}
+
+function normalizeSlots(value: unknown): BuildInventorySlot[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  const out: BuildInventorySlot[] = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') {
+      continue
+    }
+    const row = entry as Record<string, unknown>
+    const inventoryId = asString(row.inventory_id).trim()
+    if (!inventoryId) {
+      continue
+    }
+    const slot: BuildInventorySlot = { inventory_id: inventoryId }
+    const stageId = asString(row.planner_stage_id).trim()
+    if (stageId) {
+      slot.planner_stage_id = stageId
+    }
+    if (row.slot_x != null && Number.isFinite(Number(row.slot_x))) {
+      slot.slot_x = Math.max(0, Math.round(Number(row.slot_x)))
+    }
+    if (row.slot_y != null && Number.isFinite(Number(row.slot_y))) {
+      slot.slot_y = Math.max(0, Math.round(Number(row.slot_y)))
+    }
+    const interval = readInterval(row.level_interval)
+    if (interval) {
+      slot.level_interval = interval
+    }
+    const uniqueName = optionalText(row.unique_name)
+    if (uniqueName) {
+      slot.unique_name = uniqueName
+    }
+    const text = optionalText(row.additional_text)
+    if (text) {
+      slot.additional_text = text
+    }
+    out.push(slot)
+  }
+  return out
+}
+
+export function plannerStage(doc: BuildDocument, stageId: string): PlannerStage | undefined {
+  return doc.planner.stages.find((stage) => stage.id === stageId)
+}
+
+function visible(stage: PlannerStage, record: StageOwnedRecord): boolean {
+  if (record.planner_stage_id) {
+    return record.planner_stage_id === stage.id
+  }
+  return sameInterval(record.level_interval, stage.level_interval)
+}
+
+/** 当前阶段能看见的记录。阶段标记是归属依据；旧记录没有标记时按等级区间推断。 */
+export function stageEntries(doc: BuildDocument, stageId: string): StageEntries | undefined {
+  const stage = plannerStage(doc, stageId)
+  if (!stage) {
+    return undefined
+  }
+  return {
+    stage,
+    passives: doc.passives.filter((passive) => visible(stage, passive)),
+    skills: doc.skills.flatMap((skill, index) => (visible(stage, skill) ? [{ index, skill }] : [])),
+    slots: doc.inventory_slots.filter((slot) => visible(stage, slot)),
+  }
+}
+
+export function replaceStagePassives(doc: BuildDocument, stageId: string, next: BuildPassive[]): void {
+  const stage = plannerStage(doc, stageId)
+  if (!stage) {
+    return
+  }
+  const kept = doc.passives.filter((passive) => !visible(stage, passive))
+  doc.passives = [...kept, ...next]
+}
+
+export function clearStagePassives(doc: BuildDocument, stageId: string): void {
+  replaceStagePassives(doc, stageId, [])
+}
+
+function assignOptional(doc: BuildDocument, key: 'author' | 'link' | 'description', value: string): void {
+  const text = value.trim()
+  if (text) {
+    doc[key] = text
+  } else {
+    delete doc[key]
+  }
+}
+
+export function setInfo(doc: BuildDocument, patch: Partial<Pick<BuildDocument, 'name' | 'author' | 'link' | 'description'>>): void {
+  if (patch.name !== undefined) {
+    doc.name = patch.name
+  }
+  if (patch.author !== undefined) {
+    assignOptional(doc, 'author', patch.author)
+  }
+  if (patch.link !== undefined) {
+    assignOptional(doc, 'link', patch.link)
+  }
+  if (patch.description !== undefined) {
+    assignOptional(doc, 'description', patch.description)
+  }
+}
+
+export function setClass(doc: BuildDocument, className: string): void {
+  doc.planner.class = className
+  delete doc.ascendancy
+  doc.passives = []
+}
+
+export function setAscendancy(doc: BuildDocument, internalId: string): void {
+  if (internalId) {
+    doc.ascendancy = internalId
+  } else {
+    delete doc.ascendancy
+  }
+  doc.passives = doc.passives.filter((passive) => !passive.id.startsWith('Ascendancy'))
+}
+
+export function patchStage(doc: BuildDocument, stageId: string, patch: { name?: string; notes?: string; level_interval?: LevelInterval }): void {
+  const stage = plannerStage(doc, stageId)
+  if (!stage) {
+    return
+  }
+  if (patch.name !== undefined) {
+    stage.name = patch.name
+  }
+  if (patch.notes !== undefined) {
+    stage.notes = patch.notes
+  }
+  if (patch.level_interval) {
+    retargetInterval(doc, stage, orderedInterval(patch.level_interval[0], patch.level_interval[1]))
+  }
+}
+
+function retargetInterval(doc: BuildDocument, stage: PlannerStage, next: LevelInterval): void {
+  const previous = stage.level_interval
+  for (const list of [doc.passives, doc.skills, doc.inventory_slots]) {
+    for (const entry of list) {
+      if (entry.planner_stage_id === stage.id || (!entry.planner_stage_id && sameInterval(entry.level_interval, previous))) {
+        entry.level_interval = next
+      }
+    }
+  }
+  stage.level_interval = next
+}
+
+export function addStage(doc: BuildDocument): string {
+  const last = doc.planner.stages[doc.planner.stages.length - 1]?.level_interval ?? ([1, 100] as LevelInterval)
+  const stage = stageRecord(`阶段 ${doc.planner.stages.length + 1}`, last)
+  doc.planner.stages.push(stage)
+  return stage.id
+}
+
+export function duplicateStage(doc: BuildDocument, stageId: string): string | null {
+  const stage = plannerStage(doc, stageId)
+  if (!stage) {
+    return null
+  }
+  const copy = stageRecord(`${stage.name} 副本`, stage.level_interval, stage.notes)
+  const index = doc.planner.stages.findIndex((item) => item.id === stageId)
+  doc.planner.stages.splice(index + 1, 0, copy)
+  const owned = (entry: StageOwnedRecord) => entry.planner_stage_id === stageId
+    || (!entry.planner_stage_id && sameInterval(entry.level_interval, stage.level_interval))
+  doc.passives.push(...doc.passives.filter(owned).map((entry) => ({ ...structuredClone(entry), planner_stage_id: copy.id })))
+  doc.skills.push(...doc.skills.filter(owned).map((entry) => ({ ...structuredClone(entry), planner_stage_id: copy.id })))
+  doc.inventory_slots.push(...doc.inventory_slots.filter(owned).map((entry) => ({ ...structuredClone(entry), planner_stage_id: copy.id })))
+  return copy.id
+}
+
+export function deleteStage(doc: BuildDocument, stageId: string): void {
+  if (doc.planner.stages.length <= 1) {
+    return
+  }
+  const stage = plannerStage(doc, stageId)
+  if (!stage) {
+    return
+  }
+  const owned = (entry: StageOwnedRecord) => entry.planner_stage_id === stageId
+    || (!entry.planner_stage_id && sameInterval(entry.level_interval, stage.level_interval))
+  doc.planner.stages = doc.planner.stages.filter((item) => item.id !== stageId)
+  doc.passives = doc.passives.filter((passive) => !owned(passive))
+  doc.skills = doc.skills.filter((skill) => !owned(skill))
+  doc.inventory_slots = doc.inventory_slots.filter((slot) => !owned(slot))
+}
+
+export function moveStage(doc: BuildDocument, stageId: string, direction: -1 | 1): void {
+  const index = doc.planner.stages.findIndex((stage) => stage.id === stageId)
+  const target = index + direction
+  if (index < 0 || target < 0 || target >= doc.planner.stages.length) {
+    return
+  }
+  const [stage] = doc.planner.stages.splice(index, 1)
+  doc.planner.stages.splice(target, 0, stage)
+}
+
+function stageIntervalForNew(doc: BuildDocument, stage: PlannerStage): LevelInterval | undefined {
+  return doc.planner.stages.length === 1 ? undefined : stage.level_interval
+}
+
+function skillIndex(doc: BuildDocument, skillId: string): number {
+  const index = Number(skillId)
+  if (!Number.isInteger(index) || index < 0 || index >= doc.skills.length) {
+    return -1
+  }
+  return index
+}
+
+export function addSkill(doc: BuildDocument, stageId: string, gemId: string): string | null {
+  const stage = plannerStage(doc, stageId)
+  if (!stage || !gemId) {
+    return null
+  }
+  const skill: BuildSkill = { id: gemId, planner_stage_id: stage.id }
+  const interval = stageIntervalForNew(doc, stage)
+  if (interval) {
+    skill.level_interval = interval
+  }
+  doc.skills.push(skill)
+  return String(doc.skills.length - 1)
+}
+
+export function patchSkill(doc: BuildDocument, skillId: string, patch: { id?: string; gem_level?: number }): void {
+  const index = skillIndex(doc, skillId)
+  if (index < 0) {
+    return
+  }
+  const skill = doc.skills[index]
+  if (patch.id !== undefined && patch.id.trim()) {
+    skill.id = patch.id.trim()
+  }
+  if (patch.gem_level !== undefined) {
+    const level = clampGem(patch.gem_level)
+    if (level === 1) {
+      delete skill.gem_level
+    } else {
+      skill.gem_level = level
+    }
+  }
+}
+
+export function deleteSkill(doc: BuildDocument, skillId: string): void {
+  const index = skillIndex(doc, skillId)
+  if (index < 0) {
+    return
+  }
+  doc.skills.splice(index, 1)
+}
+
+export function addSupport(doc: BuildDocument, skillId: string, gemId: string): void {
+  const index = skillIndex(doc, skillId)
+  if (index < 0 || !gemId) {
+    return
+  }
+  const skill = doc.skills[index]
+  const supports = skill.support_skills ?? []
+  if (supports.length >= MAX_SUPPORTS) {
+    return
+  }
+  supports.push({ id: gemId })
+  skill.support_skills = supports
+}
+
+export function patchSupport(
+  doc: BuildDocument,
+  skillId: string,
+  slot: number,
+  patch: { id?: string; gem_level?: number },
+): void {
+  const index = skillIndex(doc, skillId)
+  if (index < 0) {
+    return
+  }
+  const support = doc.skills[index].support_skills?.[slot]
+  if (!support) {
+    return
+  }
+  if (patch.id !== undefined) {
+    if (!patch.id) {
+      return
+    }
+    support.id = patch.id
+    // 等级属于旧宝石，换宝石后不留着。
+    delete support.gem_level
+  }
+  if (patch.gem_level !== undefined) {
+    const level = clampGem(patch.gem_level)
+    if (level === 1) {
+      delete support.gem_level
+    } else {
+      support.gem_level = level
+    }
+  }
+}
+
+export function deleteSupport(doc: BuildDocument, skillId: string, slot: number): void {
+  const index = skillIndex(doc, skillId)
+  if (index < 0) {
+    return
+  }
+  const skill = doc.skills[index]
+  const supports = skill.support_skills ?? []
+  supports.splice(slot, 1)
+  if (supports.length) {
+    skill.support_skills = supports
+  } else {
+    delete skill.support_skills
+  }
+}
+
+function ensureSlot(doc: BuildDocument, stage: PlannerStage, inventoryId: string): BuildInventorySlot {
+  let slot = doc.inventory_slots.find((entry) => entry.inventory_id === inventoryId && visible(stage, entry))
+  if (!slot) {
+    slot = { inventory_id: inventoryId, planner_stage_id: stage.id }
+    const interval = stageIntervalForNew(doc, stage)
+    if (interval) {
+      slot.level_interval = interval
+    }
+    doc.inventory_slots.push(slot)
+  }
+  return slot
+}
+
+function slotIsBlank(slot: BuildInventorySlot): boolean {
+  return !slot.unique_name
+    && !slot.additional_text
+    && slot.slot_x == null
+    && slot.slot_y == null
+}
+
+function dropIfBlank(doc: BuildDocument, slot: BuildInventorySlot): void {
+  if (slotIsBlank(slot)) {
+    doc.inventory_slots = doc.inventory_slots.filter((entry) => entry !== slot)
+  }
+}
+
+export function patchEquipment(doc: BuildDocument, stageId: string, inventoryId: string, patch: Partial<BuildInventorySlot>): void {
+  const stage = plannerStage(doc, stageId)
+  if (!stage || !inventoryId) {
+    return
+  }
+  const slot = ensureSlot(doc, stage, inventoryId)
+  if (patch.unique_name !== undefined) {
+    const name = patch.unique_name.trim()
+    if (name) {
+      slot.unique_name = name
+    } else {
+      delete slot.unique_name
+    }
+  }
+  if (patch.additional_text !== undefined) {
+    const text = patch.additional_text.trim()
+    if (text) {
+      slot.additional_text = text
+    } else {
+      delete slot.additional_text
+    }
+  }
+  dropIfBlank(doc, slot)
+}
+
+export function ascendancyName(doc: BuildDocument, lookup: BuildLookup): string {
+  const internalId = doc.ascendancy ?? ''
+  return lookup.nameByInternalId[internalId] ?? ''
+}
+
+export function slotHasContent(slot: BuildInventorySlot): boolean {
+  return !slotIsBlank(slot)
+}
+
+/** 写出游戏能读的 Build。空的可选字段不写。planner 保留职业和阶段。 */
+export function serializeBuild(doc: BuildDocument): Record<string, unknown> {
+  const file: Record<string, unknown> = { name: doc.name || '未命名 BD' }
+  if (doc.author) {
+    file.author = doc.author
+  }
+  if (doc.link) {
+    file.link = doc.link
+  }
+  if (doc.description) {
+    file.description = doc.description
+  }
+  if (doc.ascendancy) {
+    file.ascendancy = doc.ascendancy
+  }
+  if (doc.passives.length) {
+    file.passives = serializePassives(doc.passives)
+  }
+  if (doc.skills.length) {
+    file.skills = doc.skills.map(serializeSkill)
+  }
+  if (doc.inventory_slots.length) {
+    file.inventory_slots = doc.inventory_slots.map(serializeSlot)
+  }
+  file.planner = {
+    class: doc.planner.class,
+    stages: doc.planner.stages,
+  }
+  return file
+}
+
+/**
+ * 游戏对同一个天赋 id 的多条记录只认第一条：阶段二的共用点因此缺失。
+ * 导出时按 (id, weapon_set) 合并成一条连续区间记录，并记下来源阶段供本工具重新打开时还原。
+ */
+function serializePassives(passives: BuildPassive[]): BuildPassive[] {
+  const groups = new Map<string, BuildPassive[]>()
+  for (const passive of passives) {
+    const key = `${passive.id}|${passive.weapon_set ?? ''}`
+    if (!groups.has(key)) {
+      groups.set(key, [])
+    }
+    groups.get(key)!.push(passive)
+  }
+  const out: BuildPassive[] = []
+  for (const group of groups.values()) {
+    if (group.length === 1) {
+      out.push(serializePassive(group[0]))
+      continue
+    }
+    const merged = serializePassive(group[0])
+    const intervals = group
+      .map((entry) => entry.level_interval)
+      .filter((interval): interval is LevelInterval => Boolean(interval))
+    if (intervals.length) {
+      merged.level_interval = [
+        Math.min(...intervals.map((interval) => interval[0])),
+        Math.max(...intervals.map((interval) => interval[1])),
+      ]
+    }
+    const stageIds = group
+      .map((entry) => entry.planner_stage_id)
+      .filter((id): id is string => Boolean(id))
+    if (stageIds.length) {
+      merged.planner_shared_stages = [...new Set(stageIds)]
+    }
+    out.push(merged)
+  }
+  return out
+}
+
+function serializePassive(passive: BuildPassive): BuildPassive {
+  const out: BuildPassive = { id: passive.id }
+  if (passive.planner_stage_id) {
+    out.planner_stage_id = passive.planner_stage_id
+  }
+  if (passive.level_interval) {
+    out.level_interval = passive.level_interval
+  }
+  if (passive.weapon_set) {
+    out.weapon_set = passive.weapon_set
+  }
+  if (passive.additional_text) {
+    out.additional_text = passive.additional_text
+  }
+  return out
+}
+
+function serializeSkill(skill: BuildSkill): BuildSkill {
+  const out: BuildSkill = { id: skill.id }
+  if (skill.planner_stage_id) {
+    out.planner_stage_id = skill.planner_stage_id
+  }
+  if (skill.level_interval) {
+    out.level_interval = skill.level_interval
+  }
+  if (skill.additional_text) {
+    out.additional_text = skill.additional_text
+  }
+  if (skill.gem_level && skill.gem_level !== 1) {
+    out.gem_level = skill.gem_level
+  }
+  if (skill.support_skills?.length) {
+    out.support_skills = skill.support_skills.map((support) => {
+      const copy: BuildSupport = { id: support.id }
+      if (support.level_interval) {
+        copy.level_interval = support.level_interval
+      }
+      if (support.additional_text) {
+        copy.additional_text = support.additional_text
+      }
+      if (support.gem_level && support.gem_level !== 1) {
+        copy.gem_level = support.gem_level
+      }
+      return copy
+    })
+  }
+  return out
+}
+
+function serializeSlot(slot: BuildInventorySlot): BuildInventorySlot {
+  const out: BuildInventorySlot = { inventory_id: slot.inventory_id }
+  if (slot.planner_stage_id) {
+    out.planner_stage_id = slot.planner_stage_id
+  }
+  if (slot.slot_x != null) {
+    out.slot_x = slot.slot_x
+  }
+  if (slot.slot_y != null) {
+    out.slot_y = slot.slot_y
+  }
+  if (slot.level_interval) {
+    out.level_interval = slot.level_interval
+  }
+  if (slot.unique_name) {
+    out.unique_name = slot.unique_name
+  }
+  if (slot.additional_text) {
+    out.additional_text = slot.additional_text
+  }
+  return out
+}
+
+export function fileNameFromTitle(title: string): string {
+  return `${(title || 'bd').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80)}.build`
+}

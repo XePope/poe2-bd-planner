@@ -1,0 +1,2 @@
+# 全项目统一 LF；.build 会直接放进游戏目录读取，换行符不能被转换
+* text=auto eol=lf

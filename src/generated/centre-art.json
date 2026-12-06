@@ -1,0 +1,245 @@
+{
+  "ring": {
+    "file": "group-background.webp",
+    "static": {
+      "sx": 2000,
+      "sy": 0,
+      "sw": 2000,
+      "sh": 2000
+    },
+    "active": {
+      "sx": 0,
+      "sy": 0,
+      "sw": 2000,
+      "sh": 2000
+    }
+  },
+  "classes": {
+    "Witch": {
+      "file": "background-witch.webp",
+      "base": {
+        "sx": 0,
+        "sy": 0,
+        "sw": 1500,
+        "sh": 1500
+      },
+      "ascendancies": {
+        "Infernalist": {
+          "sx": 1500,
+          "sy": 0,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Blood Mage": {
+          "sx": 3000,
+          "sy": 0,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Lich": {
+          "sx": 0,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Abyssal Lich": {
+          "sx": 1500,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        }
+      }
+    },
+    "Ranger": {
+      "file": "background-ranger.webp",
+      "base": {
+        "sx": 0,
+        "sy": 0,
+        "sw": 1500,
+        "sh": 1500
+      },
+      "ascendancies": {
+        "Deadeye": {
+          "sx": 1500,
+          "sy": 0,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Pathfinder": {
+          "sx": 1500,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        }
+      }
+    },
+    "Warrior": {
+      "file": "background-warrior.webp",
+      "base": {
+        "sx": 0,
+        "sy": 0,
+        "sw": 1500,
+        "sh": 1500
+      },
+      "ascendancies": {
+        "Titan": {
+          "sx": 1500,
+          "sy": 0,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Warbringer": {
+          "sx": 0,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Smith of Kitava": {
+          "sx": 1500,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        }
+      }
+    },
+    "Sorceress": {
+      "file": "background-sorceress.webp",
+      "base": {
+        "sx": 0,
+        "sy": 0,
+        "sw": 1500,
+        "sh": 1500
+      },
+      "ascendancies": {
+        "Stormweaver": {
+          "sx": 1500,
+          "sy": 0,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Chronomancer": {
+          "sx": 0,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Disciple of Varashta": {
+          "sx": 1500,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        }
+      }
+    },
+    "Huntress": {
+      "file": "background-huntress.webp",
+      "base": {
+        "sx": 0,
+        "sy": 0,
+        "sw": 1500,
+        "sh": 1500
+      },
+      "ascendancies": {
+        "Amazon": {
+          "sx": 1500,
+          "sy": 0,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Spirit Walker": {
+          "sx": 0,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Ritualist": {
+          "sx": 1500,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        }
+      }
+    },
+    "Mercenary": {
+      "file": "background-mercenary.webp",
+      "base": {
+        "sx": 0,
+        "sy": 0,
+        "sw": 1500,
+        "sh": 1500
+      },
+      "ascendancies": {
+        "Tactician": {
+          "sx": 1500,
+          "sy": 0,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Witchhunter": {
+          "sx": 0,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Gemling Legionnaire": {
+          "sx": 1500,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        }
+      }
+    },
+    "Monk": {
+      "file": "background-monk.webp",
+      "base": {
+        "sx": 0,
+        "sy": 0,
+        "sw": 1500,
+        "sh": 1500
+      },
+      "ascendancies": {
+        "Martial Artist": {
+          "sx": 1500,
+          "sy": 0,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Invoker": {
+          "sx": 0,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Acolyte of Chayula": {
+          "sx": 1500,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        }
+      }
+    },
+    "Druid": {
+      "file": "background-druid.webp",
+      "base": {
+        "sx": 0,
+        "sy": 0,
+        "sw": 1500,
+        "sh": 1500
+      },
+      "ascendancies": {
+        "Oracle": {
+          "sx": 1500,
+          "sy": 0,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Shaman": {
+          "sx": 0,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        }
+      }
+    }
+  }
+}

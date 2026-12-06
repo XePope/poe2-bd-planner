@@ -1,0 +1,26 @@
+# 依赖与构建产物（npm install / npm run build 可重建）
+node_modules/
+dist/
+*.tsbuildinfo
+
+# 数据提取的中间产物与缓存（npm run build 各步骤可重建）
+.cache/
+tables/
+data/raw/
+data/icons/
+data/passive-tree.json
+data/passive-tree.zh-CN.json
+data/passive-tree.zh-Hans.json
+data/passive-tree.zh-Hant.json
+data/gems.json
+data/items.json
+data/runes.json
+data/mods.json
+data/manifest.json
+
+# src/generated/ 不排除：game-cache.json 与 centre-art.json 是页面唯一数据源，随源码提交
+
+# 系统文件
+.DS_Store
+Thumbs.db
+desktop.ini

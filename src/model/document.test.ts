@@ -1,0 +1,248 @@
+import { describe, expect, it } from 'vitest'
+import {
+  addSkill,
+  addStage,
+  addSupport,
+  createDefaultDocument,
+  duplicateStage,
+  normalizeDocument,
+  patchSupport,
+  serializeBuild,
+  stageEntries,
+} from './document'
+import { EQUIPMENT_SLOTS, slotById, slotShown } from './slots'
+
+describe('normalizeDocument', () => {
+  it('接受官方形状的默认文档', () => {
+    const doc = createDefaultDocument()
+    const again = normalizeDocument(JSON.parse(JSON.stringify(doc)) as unknown)
+    expect(again.name).toBe('未命名 BD')
+    expect(again.planner.stages).toHaveLength(3)
+    expect(again.passives).toEqual([])
+    expect(again.ascendancy).toBeUndefined()
+    expect(again.planner).not.toHaveProperty('gems')
+    expect(again.planner).not.toHaveProperty('items')
+  })
+
+  it('物品槽只保留官方文本', () => {
+    const loaded = normalizeDocument({
+      name: '帽',
+      inventory_slots: [{
+        inventory_id: 'Helm1',
+        unique_name: '某头盔',
+        additional_text: '高生命',
+      }],
+      planner: {
+        class: '',
+        stages: [{ id: 's', name: '全程', notes: '', level_interval: [1, 100] }],
+      },
+    })
+    const helm = loaded.inventory_slots.find((slot) => slot.inventory_id === 'Helm1')
+    expect(helm).toEqual({
+      inventory_id: 'Helm1',
+      planner_stage_id: 's',
+      unique_name: '某头盔',
+      additional_text: '高生命',
+    })
+    expect(EQUIPMENT_SLOTS.map((slot) => slot.inventoryId)).toContain('Helm1')
+    expect(EQUIPMENT_SLOTS.map((slot) => slot.inventoryId).filter(Boolean)).toEqual([
+      'Weapon2', 'Weapon1', 'Offhand1', 'Offhand2',
+      'Helm1', 'BodyArmour1', 'Belt1',
+      'Ring1', 'Gloves1', 'Amulet1', 'Ring3', 'Ring2', 'Boots1',
+      'Flask1',
+    ])
+  })
+
+  it('第三枚戒指只在女猎的仪祭师下出现', () => {
+    const ring = slotById('ring3')
+    expect(ring?.inventoryId).toBe('Ring3')
+    expect(slotShown(ring!, { planner: { class: 'Huntress' }, ascendancy: 'Huntress3' })).toBe(true)
+    expect(slotShown(ring!, { planner: { class: 'Huntress' }, ascendancy: 'Huntress1' })).toBe(false)
+    expect(slotShown(ring!, { planner: { class: 'Monk' }, ascendancy: 'Huntress3' })).toBe(false)
+    expect(slotShown(slotById('ring1')!, { planner: { class: 'Monk' } })).toBe(true)
+  })
+
+  it('拒绝不是 Build 的文件', () => {
+    expect(() => normalizeDocument({ version: '1.0', game: 'poe1', meta: {}, stages: [{}] })).toThrow(/游戏的 \.build 文件/)
+  })
+})
+
+describe('多阶段复用同一个 id', () => {
+  it('同一个技能可以添加到多个阶段，每段各带自己的等级区间', () => {
+    const doc = createDefaultDocument()
+    const early = doc.planner.stages[0]
+    const late = doc.planner.stages[2]
+    const first = addSkill(doc, early.id, 'Metadata/Items/Gems/SkillGemSpark')
+    const second = addSkill(doc, late.id, 'Metadata/Items/Gems/SkillGemSpark')
+    expect(first).not.toBeNull()
+    expect(second).not.toBeNull()
+    expect(doc.skills).toHaveLength(2)
+    expect(doc.skills[0].level_interval).toEqual(early.level_interval)
+    expect(doc.skills[1].level_interval).toEqual(late.level_interval)
+  })
+})
+
+describe('阶段按标记隔离', () => {
+  const skillId = 'Metadata/Items/Gems/SkillGemSpark'
+
+  it('同区间的两个阶段各有自己的技能，互不干扰', () => {
+    const doc = createDefaultDocument()
+    const [a, b] = doc.planner.stages
+    b.level_interval = [...a.level_interval] as [number, number]
+    addSkill(doc, a.id, skillId)
+    const bSkill = addSkill(doc, b.id, 'Metadata/Items/Gems/SkillGemFrostbolt')
+
+    expect(stageEntries(doc, a.id)?.skills.map((row) => row.skill.id)).toEqual([skillId])
+    expect(stageEntries(doc, b.id)?.skills.map((row) => row.skill.id)).toEqual(['Metadata/Items/Gems/SkillGemFrostbolt'])
+    expect(doc.skills.every((skill) => skill.planner_stage_id)).toBe(true)
+    expect(bSkill).not.toBeNull()
+  })
+
+  it('复制阶段克隆记录给副本，改动副本不影响原阶段', () => {
+    const doc = createDefaultDocument()
+    const source = doc.planner.stages[0]
+    addSkill(doc, source.id, skillId)
+    const id = duplicateStage(doc, source.id)
+    expect(id).not.toBeNull()
+
+    const copySkills = stageEntries(doc, id!)?.skills ?? []
+    expect(copySkills).toHaveLength(1)
+    expect(copySkills[0].skill.planner_stage_id).toBe(id)
+    expect(stageEntries(doc, source.id)?.skills[0].skill.planner_stage_id).toBe(source.id)
+    expect(doc.skills).toHaveLength(2)
+  })
+
+  it('单阶段旧文档复制后，副本拿到独立记录', () => {
+    const doc = normalizeDocument({
+      name: '全程',
+      passives: [{ id: 'dexterity46' }],
+      planner: { class: '', stages: [] },
+    })
+    const id = duplicateStage(doc, doc.planner.stages[0].id)!
+    expect(doc.passives).toHaveLength(2)
+    expect(stageEntries(doc, id)?.passives.map((row) => row.id)).toEqual(['dexterity46'])
+  })
+
+  it('占满 1-100 时仍可新增阶段', () => {
+    const doc = createDefaultDocument()
+    const id = addStage(doc)
+    expect(doc.planner.stages).toHaveLength(4)
+    expect(doc.planner.stages[3].id).toBe(id)
+  })
+
+  it('旧文件按等级区间推断阶段归属，无区间记录归到第一阶段', () => {
+    const doc = normalizeDocument({
+      name: '旧文件',
+      passives: [
+        { id: 'a', level_interval: [1, 20] },
+        { id: 'b', level_interval: [61, 100] },
+        { id: 'c' },
+      ],
+    })
+    const stages = doc.planner.stages
+    expect(stages).toHaveLength(2)
+    expect(doc.passives[0].planner_stage_id).toBe(stages[0].id)
+    expect(doc.passives[1].planner_stage_id).toBe(stages[1].id)
+    expect(doc.passives[2].planner_stage_id).toBe(stages[0].id)
+  })
+
+  it('导出再打开保留阶段归属', () => {
+    const doc = createDefaultDocument()
+    const stage = doc.planner.stages[1]
+    addSkill(doc, stage.id, skillId)
+    const restored = normalizeDocument(serializeBuild(doc))
+    expect(stageEntries(restored, restored.planner.stages[1].id)?.skills.map((row) => row.skill.id)).toEqual([skillId])
+  })
+})
+
+describe('跨阶段共用天赋导出', () => {
+  const id = 'attack_speed25'
+
+  function docWithSharedPassive(weaponSet?: 1 | 2) {
+    const doc = createDefaultDocument()
+    const [early, late] = doc.planner.stages
+    doc.passives.push(
+      {
+        id,
+        planner_stage_id: early.id,
+        level_interval: [...early.level_interval] as [number, number],
+        ...(weaponSet ? { weapon_set: weaponSet } : {}),
+      },
+      {
+        id,
+        planner_stage_id: late.id,
+        level_interval: [...late.level_interval] as [number, number],
+        ...(weaponSet ? { weapon_set: weaponSet } : {}),
+      },
+    )
+    return { doc, early, late }
+  }
+
+  it('同一天赋跨阶段合并为一条连续区间记录', () => {
+    const { doc, early, late } = docWithSharedPassive()
+    const file = serializeBuild(doc) as { passives: Array<Record<string, unknown>> }
+    expect(file.passives).toHaveLength(1)
+    expect(file.passives[0].level_interval).toEqual([1, 60])
+    expect(file.passives[0].planner_shared_stages).toEqual([early.id, late.id])
+  })
+
+  it('导出再打开后每个阶段仍各有这条天赋', () => {
+    const { doc, early, late } = docWithSharedPassive()
+    const restored = normalizeDocument(serializeBuild(doc))
+    const earlyId = restored.planner.stages[0].id
+    const lateId = restored.planner.stages[1].id
+    expect(restored.passives).toHaveLength(2)
+    expect(stageEntries(restored, earlyId)?.passives.map((row) => row.id)).toEqual([id])
+    expect(stageEntries(restored, lateId)?.passives.map((row) => row.id)).toEqual([id])
+    expect(restored.passives[0].planner_stage_id).toBe(earlyId)
+    expect(restored.passives[1].planner_stage_id).toBe(lateId)
+    expect(restored.passives[0].level_interval).toEqual(early.level_interval)
+    expect(restored.passives[1].level_interval).toEqual(late.level_interval)
+    expect(restored.passives.every((row) => !row.planner_shared_stages)).toBe(true)
+    expect(early.id).not.toBe(late.id)
+  })
+
+  it('不同武器组的同 id 分开写，不合并', () => {
+    const doc = createDefaultDocument()
+    const [early, late] = doc.planner.stages
+    doc.passives.push(
+      { id, planner_stage_id: early.id, level_interval: early.level_interval, weapon_set: 1 },
+      { id, planner_stage_id: late.id, level_interval: late.level_interval, weapon_set: 2 },
+    )
+    const file = serializeBuild(doc) as { passives: Array<Record<string, unknown>> }
+    expect(file.passives).toHaveLength(2)
+  })
+})
+
+describe('辅助宝石槽位替换', () => {
+  it('按槽位换宝石时保留顺序，并清掉旧宝石的等级', () => {
+    const doc = createDefaultDocument()
+    const stageId = doc.planner.stages[0].id
+    const skillId = addSkill(doc, stageId, 'Metadata/Items/Gems/SkillGemEarthquake')
+    expect(skillId).toBeTruthy()
+    if (!skillId) return
+    addSupport(doc, skillId, 'Metadata/Items/Gems/SupportGemFastForward')
+    addSupport(doc, skillId, 'Metadata/Items/Gems/SupportGemDeadlyCurrent')
+    patchSupport(doc, skillId, 0, { gem_level: 12 })
+
+    patchSupport(doc, skillId, 0, { id: 'Metadata/Items/Gems/SupportGemMartialTempo' })
+
+    const supports = stageEntries(doc, stageId)?.skills[0].skill.support_skills ?? []
+    expect(supports.map((row) => row.id)).toEqual([
+      'Metadata/Items/Gems/SupportGemMartialTempo',
+      'Metadata/Items/Gems/SupportGemDeadlyCurrent',
+    ])
+    expect(supports[0].gem_level).toBeUndefined()
+  })
+
+  it('空 id 不会清掉槽位', () => {
+    const doc = createDefaultDocument()
+    const stageId = doc.planner.stages[0].id
+    const skillId = addSkill(doc, stageId, 'Metadata/Items/Gems/SkillGemEarthquake')
+    expect(skillId).toBeTruthy()
+    if (!skillId) return
+    addSupport(doc, skillId, 'Metadata/Items/Gems/SupportGemFastForward')
+    patchSupport(doc, skillId, 0, { id: '' })
+    expect(stageEntries(doc, stageId)?.skills[0].skill.support_skills?.[0].id).toBe('Metadata/Items/Gems/SupportGemFastForward')
+  })
+})

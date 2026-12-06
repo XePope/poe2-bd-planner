@@ -1,0 +1,565 @@
+{
+  "name": "孤城古城",
+  "author": "poe.ninja",
+  "ascendancy": "Monk1",
+  "passives": [
+    {
+      "id": "dexterity46"
+    },
+    {
+      "id": "area_attacks58"
+    },
+    {
+      "id": "AscendancyMonk1Notable7"
+    },
+    {
+      "id": "evasion26"
+    },
+    {
+      "id": "blind7"
+    },
+    {
+      "id": "area_attacks44"
+    },
+    {
+      "id": "physical47"
+    },
+    {
+      "id": "physical39"
+    },
+    {
+      "id": "attack_damage1"
+    },
+    {
+      "id": "attack8"
+    },
+    {
+      "id": "physical36"
+    },
+    {
+      "id": "attack_speed25"
+    },
+    {
+      "id": "attributes24"
+    },
+    {
+      "id": "area_attacks54"
+    },
+    {
+      "id": "AscendancyMonk1Start"
+    },
+    {
+      "id": "attributes28"
+    },
+    {
+      "id": "azmerianimals12"
+    },
+    {
+      "id": "dexterity12_"
+    },
+    {
+      "id": "physical25"
+    },
+    {
+      "id": "attributes27"
+    },
+    {
+      "id": "dexterity48"
+    },
+    {
+      "id": "intelligence68"
+    },
+    {
+      "id": "evasion27"
+    },
+    {
+      "id": "attack_speed46"
+    },
+    {
+      "id": "evasion_and_energy_shield33"
+    },
+    {
+      "id": "dexterity47"
+    },
+    {
+      "id": "intelligence7"
+    },
+    {
+      "id": "evasion_and_energy_shield36"
+    },
+    {
+      "id": "AscendancyMonk1Small7"
+    },
+    {
+      "id": "attack16"
+    },
+    {
+      "id": "area_attacks51"
+    },
+    {
+      "id": "dexterity11"
+    },
+    {
+      "id": "daze_3"
+    },
+    {
+      "id": "jewel_slot1979"
+    },
+    {
+      "id": "dexterity82_"
+    },
+    {
+      "id": "dexterity5"
+    },
+    {
+      "id": "dexterity81"
+    },
+    {
+      "id": "area_attacks49"
+    },
+    {
+      "id": "attack2"
+    },
+    {
+      "id": "area_attacks53"
+    },
+    {
+      "id": "area_attacks57_"
+    },
+    {
+      "id": "evasion_and_energy_shield5"
+    },
+    {
+      "id": "attack35"
+    },
+    {
+      "id": "area_attacks46"
+    },
+    {
+      "id": "evasion_and_energy_shield34"
+    },
+    {
+      "id": "physical40"
+    },
+    {
+      "id": "attack42"
+    },
+    {
+      "id": "dexterity20"
+    },
+    {
+      "id": "elemental54"
+    },
+    {
+      "id": "dexterity38"
+    },
+    {
+      "id": "attributes9"
+    },
+    {
+      "id": "attributes11"
+    },
+    {
+      "id": "dexterity7"
+    },
+    {
+      "id": "attack_speed47"
+    },
+    {
+      "id": "dexterity39"
+    },
+    {
+      "id": "jewel_slot1976"
+    },
+    {
+      "id": "area_attacks55"
+    },
+    {
+      "id": "attributes75"
+    },
+    {
+      "id": "attack_damage3"
+    },
+    {
+      "id": "dexterity55"
+    },
+    {
+      "id": "attack_speed37"
+    },
+    {
+      "id": "evasion_and_energy_shield11"
+    },
+    {
+      "id": "elemental55"
+    },
+    {
+      "id": "dexterity34"
+    },
+    {
+      "id": "melee31"
+    },
+    {
+      "id": "attack6"
+    },
+    {
+      "id": "AscendancyMonk1Small6"
+    },
+    {
+      "id": "attack45"
+    },
+    {
+      "id": "physical49"
+    },
+    {
+      "id": "area_attacks48"
+    },
+    {
+      "id": "attack36"
+    },
+    {
+      "id": "mana_leech6"
+    },
+    {
+      "id": "AscendancyMonk1Small8"
+    },
+    {
+      "id": "physical27_"
+    },
+    {
+      "id": "attack24"
+    },
+    {
+      "id": "daze_2"
+    },
+    {
+      "id": "blind10"
+    },
+    {
+      "id": "dexterity80"
+    },
+    {
+      "id": "attack41__"
+    },
+    {
+      "id": "evasion22"
+    },
+    {
+      "id": "physical46"
+    },
+    {
+      "id": "AscendancyMonk1Notable5"
+    },
+    {
+      "id": "AscendancyMonk1Notable8"
+    },
+    {
+      "id": "area_attacks56"
+    },
+    {
+      "id": "attributes26"
+    },
+    {
+      "id": "attack5"
+    },
+    {
+      "id": "physical22"
+    },
+    {
+      "id": "attack22"
+    },
+    {
+      "id": "evasion_and_energy_shield8"
+    },
+    {
+      "id": "attack_speed27"
+    },
+    {
+      "id": "dexterity10"
+    },
+    {
+      "id": "physical24"
+    },
+    {
+      "id": "area_attacks59"
+    },
+    {
+      "id": "evasion24_"
+    },
+    {
+      "id": "attack18"
+    },
+    {
+      "id": "attack13_"
+    },
+    {
+      "id": "physical38"
+    },
+    {
+      "id": "jewel_slot1970"
+    },
+    {
+      "id": "area_attacks47"
+    },
+    {
+      "id": "attributes12"
+    },
+    {
+      "id": "area_attacks28"
+    },
+    {
+      "id": "dexterity50"
+    },
+    {
+      "id": "shadow_monk_notable1"
+    },
+    {
+      "id": "evasion_and_energy_shield31"
+    },
+    {
+      "id": "elemental56"
+    },
+    {
+      "id": "AscendancyMonk1Notable6"
+    },
+    {
+      "id": "evasion32"
+    },
+    {
+      "id": "intelligence25"
+    },
+    {
+      "id": "AscendancyMonk1Small3"
+    },
+    {
+      "id": "chaos6"
+    },
+    {
+      "id": "attack14"
+    },
+    {
+      "id": "attack43"
+    },
+    {
+      "id": "dexterity54"
+    },
+    {
+      "id": "area_attacks45__"
+    },
+    {
+      "id": "area_attacks52"
+    },
+    {
+      "id": "dexterity6"
+    },
+    {
+      "id": "attack27"
+    },
+    {
+      "id": "evasion_and_energy_shield22"
+    },
+    {
+      "id": "chaos8"
+    },
+    {
+      "id": "dexterity9"
+    },
+    {
+      "id": "evasion_and_energy_shield30"
+    },
+    {
+      "id": "ballista16"
+    },
+    {
+      "id": "intelligence67"
+    },
+    {
+      "id": "evasion_and_energy_shield28"
+    },
+    {
+      "id": "evasion33"
+    },
+    {
+      "id": "chaos35"
+    },
+    {
+      "id": "evasion_and_energy_shield32"
+    },
+    {
+      "id": "dexterity19"
+    },
+    {
+      "id": "jewel_slot1960"
+    },
+    {
+      "id": "intelligence10"
+    },
+    {
+      "id": "blind5"
+    },
+    {
+      "id": "intelligence69"
+    },
+    {
+      "id": "daze_4"
+    },
+    {
+      "id": "jewel_slot1961"
+    },
+    {
+      "id": "attributes29"
+    },
+    {
+      "id": "dexterity36"
+    },
+    {
+      "id": "evasion16"
+    }
+  ],
+  "skills": [
+    {
+      "id": "Metadata/Items/Gem/SkillGemAscendancyHollowForm",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gem/SkillGemShieldWall"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemMartialTempoTwo"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemDiallasDesire"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemInspirationTwo"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gems/SkillGemInfernalCry",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemPersistenceTwo"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemUhtredsConstellation"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemIngenuityTwo"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemRagingCry"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gems/SkillGemShockwaveTotem",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemPersistenceTwo"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemIronwoodTwo"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemHardyTotemsTwo"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemAncestralUrgencyThree"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gems/SkillGemVolcanicFissure",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gem/SupportGemKaomsMadness"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemPersistenceTwo"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemSyzygy"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemMartialTempoThree"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemRageThree"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gems/SkillGemWolfPounce",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemBrutusBrain"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemIngenuityTwo"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemMartialTempoThree"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemHolyDescent"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gems/SkillGemDisengage",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemIngenuityTwo"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemMartialTempoThree"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemHolyDescent"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemRageThree"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gem/SkillGemTimeOfNeed",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemIngenuityTwo"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemClarity"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gem/SkillGemChargeInfusion",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemDemolisherTwo"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemUhtredsOmen"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gem/SkillGemShieldBlock"
+    },
+    {
+      "id": "Metadata/Items/Gem/SkillGemPlayerDefaultSpearThrow"
+    },
+    {
+      "id": "Metadata/Items/Gem/SkillGemMagmaBarrier"
+    }
+  ]
+}

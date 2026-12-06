@@ -1,0 +1,160 @@
+# PoE2 BD 规划器
+
+本地网页应用，用来编写 Path of Exile 2 的 BD。文件就是游戏 Build Planner 的 `.build`；规划器扩展的字段挂在官方对象或 `planner` 上，游戏忽略这些扩展。官方字段定义见 [Build Planner](https://www.pathofexile.com/developer/docs/game#buildplanner)，格式细节见 [BUILD_FORMAT.md](BUILD_FORMAT.md)，维护脚本见 [meta.md](meta.md)。
+
+## 1. 产品范围
+
+一份 BD 覆盖开荒到成型。天赋、技能、物品槽按阶段归属；阶段名称和说明由人切换，不按当前等级自动跳转。
+
+界面有四页：
+
+| 页 | 内容 |
+|---|---|
+| 概览 | 标题、作者、链接、简介、职业、升华、阶段列表 |
+| 天赋 | 官方天赋树，点选、武器组、搜索、点数 |
+| 技能 | 主动技能或精神技能，以及最多 5 颗辅助宝石。添加时按武器类型和等阶挑选，槽位上显示罗马等阶，名称按当前简体或繁体显示 |
+| 装备 | 按角色装备栏点选槽位，填写传奇名称和补充文字 |
+
+不做伤害计算。界面文案是中文。天赋节点可在简体和繁体之间切换。
+
+草稿写在 `localStorage` 键 `poe2-bd-planner:document`，编辑后约 400ms 保存。导出和打开的文件扩展名是 `.build`。
+
+## 2. 文档
+
+内存里的文档就是要写出的 Build。代码直接改这些字段，不另建一套技能或装备结构再映射回去。
+
+```
+Build
+ ├── name / author / link / description
+ ├── ascendancy          升华 id，例如 Monk1
+ ├── passives[]          PassiveSkills id，例如 dexterity46
+ ├── skills[]            BaseItemTypes id；support_skills
+ ├── inventory_slots[]   Inventories id，例如 Weapon1
+ └── planner             游戏忽略
+      ├── class          职业 id，例如 Monk
+      └── stages[]       阶段名称、说明、等级区间
+```
+
+职业和升华用同一套 id。职业 id 是天赋树 `classes[].name`：`Monk`、`Witch`、`Warrior`、`Ranger`、`Sorceress`、`Huntress`、`Mercenary`、`Druid`。升华 id 是职业名加序号，例如 `Monk1` 武道家、`Monk2` 祈愿使、`Monk3` 夏乌拉侍僧。序号是固定槽位，可以空号：游侠没有 `Ranger2`，探路者是 `Ranger3`。还没选升华时，职业 id 记在 `planner.class`。界面中文来自 `src/data/labels.ts`，存档里不写中文名。
+
+`level_interval` 写在每一条天赋、技能、辅助宝石和物品槽上，取值是 `[最低等级, 最高等级]`，或一个等级（从该等级到 100）。省略表示不限等级。游戏按角色当前等级过滤显示：区间外的记录不显示。`[1,100]` 与 `[0,100]` 都能正常读取。辅助宝石的可见性跟随所属技能，不单独带区间。
+
+新建文档默认三个阶段：开荒 `[1, 20]`、过渡 `[21, 60]`、终局成型 `[61, 100]`。同一个 id 允许出现在多个阶段，写入时不对跨阶段复用的天赋或技能做拦截。
+
+规划器扩展字段挂在记录上：天赋、技能和物品槽的 `planner_stage_id`（阶段归属，见下），以及技能和辅助宝石的 `gem_level`（1 级省略），游戏都不读。旧文件里的 `gem_level` 会原样读回写出，界面不再编辑或显示它；槽位上的角标是按宝石 id 从目录查到的切割等阶，写成 I、III、VIII 这样的罗马数字，没有等阶的宝石不显示角标。
+
+`inventory_slots` 的 `slot_x`、`slot_y` 是官方字段（默认 0，用于多武器组或特殊槽位）。`unique_name` 存英文 UniqueName（Words 表，如 `Kalandra's Touch`），`additional_text` 支持 markup 富文本（`<red>{...}`、`<b>{...}`、`<silver>{...}` 等）。官方标注的 meta gems（元宝石）暂不支持，技能编辑器排除。
+
+`planner` 只放没有官方落点的内容：职业 id、阶段 id、名称、说明和该阶段的 `level_interval`。
+
+物品槽只写 Build 本身的字段。纸娃娃按角色栏摆：外侧小槽是另一套武器（`Weapon2`、`Offhand2`），内侧大槽是当前武器组（`Weapon1`、`Offhand1`）。中间自上而下是 `Helm1`、`BodyArmour1`、`Belt1`。左侧是 `Ring1` 和 `Gloves1`，右侧是 `Amulet1`、`Ring2` 和 `Boots1`。女猎的仪祭师（`Huntress3`）在护符另一侧多一枚戒指，写入 `Ring3`；职业或升华不是这一对时，这个槽不显示，已经写下的文字仍留在文件里。底部左侧药剂是 `Flask1`。每个能写入的槽有 `unique_name`（传奇名称）和 `additional_text`（补充文字）。右侧药剂和三枚护符饰品出现在角色栏上，但 `BuildPlannerInventories` 里没有它们的 id，点开后不写入文件。
+
+天赋树上的武器组写入 `passives[].weapon_set`，取 1 或 2；不写表示不属于任何武器组。升华节点不写武器组。
+
+宝石 id 用客户端 `BaseItemTypes.Id` 原文，不做单复数规范化：`Metadata/Items/Gem/`（559 条）、`Metadata/Items/Gems/`（510 条）和 `Metadata/items/Gems/`（2 条）都真实存在于游戏数据里，游戏按原文识别。
+
+阶段归属靠每条天赋、技能、物品槽上的 `planner_stage_id`，与 `level_interval` 无关：等级区间只决定游戏里哪个等级显示这条记录，阶段标记决定规划器里它属于哪一阶段。因此区间相同的阶段也各管各的记录，切换阶段后技能、装备、天赋各自独立；同一个 id 可以在多个阶段各存一份。
+
+新增阶段沿用最后一个阶段的区间，复制阶段克隆源阶段的记录并改为副本标记。删除阶段只删属于它的记录。改阶段的等级区间只改区间值，不搬运记录。导入没有阶段标记的旧文件时，按记录的 `level_interval` 匹配阶段；匹配不到的归到第一个阶段。导出保留标记，重新打开时归属不变。
+
+游戏对同一个天赋 id 的多条记录只认第一条，跨阶段共用的天赋在后续阶段会缺失。导出时按 `(id, weapon_set)` 把共用天赋合并为一条记录：`level_interval` 覆盖这些阶段，`planner_shared_stages` 记下来源阶段。导入时按该字段展开回每阶段一条并还原各自区间，重新打开后仍可独立编辑。合并只作用于天赋记录。
+
+下面是开荒阶段会写出的形状：
+
+```jsonc
+{
+  "name": "电球女巫",
+  "author": "何",
+  "ascendancy": "Witch1",
+  "passives": [
+    { "id": "strength89", "planner_stage_id": "levelling-1-20", "level_interval": [1, 20], "weapon_set": 1 }
+  ],
+  "skills": [
+    {
+      "id": "Metadata/Items/Gems/SkillGemEarthquake",
+      "planner_stage_id": "levelling-1-20",
+      "level_interval": [1, 20],
+      "gem_level": 20,
+      "support_skills": [
+        { "id": "Metadata/Items/Gems/SupportGemFastForward", "gem_level": 20 }
+      ]
+    }
+  ],
+  "inventory_slots": [
+    {
+      "inventory_id": "Weapon1",
+      "planner_stage_id": "levelling-1-20",
+      "level_interval": [1, 20],
+      "unique_name": "某法杖",
+      "additional_text": "开荒用法杖"
+    }
+  ],
+  "planner": {
+    "class": "Witch",
+    "stages": [
+      { "id": "levelling-1-20", "name": "开荒", "notes": "前期用 X 技能", "level_interval": [1, 20] }
+    ]
+  }
+}
+```
+
+空的可选字段不写出。没填文本的物品槽不出现在文件里。
+
+## 3. 天赋树
+
+渲染使用 `@poe2-toolkit/tree-core` 和 `@poe2-toolkit/tree-react`。库里的节点是数字 `skill`。文档里的 id 是 `dexterity46` 这种 PassiveSkills 字符串。换算只发生在 `src/model/treeEdit.ts`：画布读的时候把当前阶段的 `passives` 换成数字，点选结果写回 `passives`。
+
+升华传给库的是英文名，例如 `Martial Artist`。这个名字由 `Monk1` 在天赋树的 `ascendancies` 里查出来。
+
+中心立绘和金环是本地图片。节点图标是从客户端提取的本地图片；还没有时节点是圆点。节点中文来自静态缓存里的简体或繁体表。没有译文的名称和描述保持官方英文。
+
+换阶段、职业或升华时重新取景。点节点不移动画面。
+
+## 4. 数据
+
+页面启动时只读 `src/generated/game-cache.json`。角色、天赋树、节点中文和宝石目录都在这份缓存里。图标从 `data/icons` 读取。
+
+发布时执行 `npm run build`。它先重做下面的数据，再把页面打到 `dist/`。步骤、断点续跑和 `--force` 见 [meta.md](meta.md)：
+
+1. 官方天赋树导出写入 `data/passive-tree.json`。
+2. 本机客户端抽出天赋的简体和繁体。国服和国际服用词不同，两套分开保存。
+3. 本机客户端抽出技能宝石目录，写入 `data/gems.json`。
+4. 规范化后写入 `src/generated/game-cache.json`。
+5. 天赋和宝石图标从本机客户端提取、中心立绘下载到 `data/icons`。
+
+技能宝石由 `npm run gems` 从本机客户端写出 `data/gems.json`。id 是 `BaseItemTypes.Id`，和 `.build` 里的 `skills[].id` 相同。简体、繁体名称分别来自国服和国际服的 `BaseItemTypes.Name`。切割分类和等阶来自 `SkillGems` 的 `CraftingTypes`、`CraftingLevel`，分类名来自 `SkillCraftingData`。图标路径是 `BaseItemTypes.ItemVisualIdentity` 指向的 `ItemVisualIdentity.DDSFile`，由 `npm run icons` 解码成 PNG。还没生成这份目录时，概览会提示宝石名称还不完整。
+
+技能编辑区右侧把主技能和最多 5 个辅助宝石横向排成圆形槽位，样式沿用天赋页的圆形节点：未选中是暗色边框，填入后按宝石颜色描边，带罗马等阶角标。点击槽位添加或更换宝石，右上角 ✕ 移除辅助宝石；没有单独的主技能、辅助宝石表单。宝石选择弹窗里每颗宝石也带同一份图标，搜索框聚焦时自动切到「所有宝石」分类。
+
+## 5. 技术与目录
+
+Vite、React 19、TypeScript、Zustand 和 immer。纯静态页面，运行时不请求天赋数据。
+
+```
+poe2-bd-planner/
+├── docs/
+│   ├── DESIGN.md
+│   ├── BUILD_FORMAT.md
+│   └── meta.md
+├── scripts/                 发布打包，以及提取、语言、宝石目录、缓存、图标、中心立绘
+├── data/                    天赋树原文、语言表、图标
+├── src/
+│   ├── model/
+│   │   ├── document.ts      Build 与 planner，阶段过滤、导入导出
+│   │   ├── treeEdit.ts      天赋树数字坐标与点选
+│   │   ├── officialBuild.ts 打开和下载 .build
+│   │   └── slots.ts         装备槽布局与 Inventories id
+│   ├── store/buildStore.ts
+│   ├── data/                缓存读取、中文、图标、目录
+│   ├── components/
+│   │   ├── layout/
+│   │   ├── overview/
+│   │   ├── tree/
+│   │   ├── skills/
+│   │   └── equipment/
+│   └── generated/
+│       └── game-cache.json
+└── ...
+```
+
+类型定义在 `src/model/document.ts`。阶段列表、当前阶段的过滤和技能、装备的增删都在这个文件里完成。
