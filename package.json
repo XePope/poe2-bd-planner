@@ -13,7 +13,9 @@
     "gems": "node scripts/build-gem-catalog.mjs",
     "cache": "node scripts/build-static-cache.mjs",
     "icons": "node scripts/cache-icons.mjs",
-    "centre": "node scripts/cache-centre.mjs"
+    "centre": "node scripts/cache-centre.mjs",
+    "tauri": "tauri",
+    "build:exe": "tauri build"
   },
   "dependencies": {
     "@poe2-toolkit/tree-core": "^1.2.0",
@@ -25,6 +27,7 @@
   },
   "devDependencies": {
     "@poe2-toolkit/ggpk": "^1.0.0",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^26.6.11",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",

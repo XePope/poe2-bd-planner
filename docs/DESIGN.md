@@ -126,7 +126,13 @@ Build
 
 技能编辑区右侧把主技能和最多 5 个辅助宝石横向排成圆形槽位，样式沿用天赋页的圆形节点：未选中是暗色边框，填入后按宝石颜色描边，带罗马等阶角标。点击槽位添加或更换宝石，右上角 ✕ 移除辅助宝石；没有单独的主技能、辅助宝石表单。宝石选择弹窗里每颗宝石也带同一份图标，搜索框聚焦时自动切到「所有宝石」分类。
 
-## 5. 技术与目录
+## 5. 桌面程序
+
+`npm run build:exe` 用 Tauri 打出一个 Windows 裸 exe。`dist/` 整体编进二进制，运行时只读嵌入的前端资源、缓存和图标，不需要附带 `icons/` 或其他外部文件；运行系统需要 WebView2。构建只做类型检查、Vite 打包和 Rust 编译，不重跑数据管线；更新游戏数据仍走 `npm run build`。
+
+图标源文件是 `src-tauri/icons/icon.svg`，导出多尺寸 PNG 和 `icon.ico`，同时用于窗口和 exe 文件图标。窗口标题、尺寸与图标配置在 `src-tauri/tauri.conf.json`。
+
+## 6. 技术与目录
 
 Vite、React 19、TypeScript、Zustand 和 immer。纯静态页面，运行时不请求天赋数据。
 
@@ -154,6 +160,7 @@ poe2-bd-planner/
 │   │   └── equipment/
 │   └── generated/
 │       └── game-cache.json
+├── src-tauri/                桌面 exe：Tauri 配置、Rust 入口、应用图标
 └── ...
 ```
 

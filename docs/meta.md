@@ -124,6 +124,16 @@ npm run build -- --force
 
 图来自 WeGame 游戏助手的天赋雪碧图，每张按职业切开：基础职业一张，每个升华一张。游侠的第二格是未实装升华，探路者（`Ranger3`）用第三格。文件在 `data/icons/centre`，裁切坐标在 `src/generated/centre-art.json`。助手换资源后如果地址变了，改脚本里的 `spriteUrl`。有静态缓存时会对照职业名，对不上就停下来。
 
+## 桌面 exe
+
+```
+npm run build:exe
+```
+
+这一步只做类型检查、Vite 打包和 Rust 编译，把 `dist/` 编进单个 exe，不重跑上面的数据管线。要更新游戏数据先执行 `npm run build`。默认产物在 `src-tauri/target/release/poe2-bd-planner.exe`；设置 `CARGO_TARGET_DIR` 时按该目录取。
+
+应用图标改 `src-tauri/icons/icon.svg` 后重新导出多尺寸 PNG 和 `icon.ico`。窗口标题、尺寸和图标配置在 `src-tauri/tauri.conf.json`。
+
 ## 页面怎么用这份缓存
 
 `src/data/loadGameData.ts` 在启动时读入缓存。角色列表、天赋树和中文都来自这里，不再请求 `data/*.json`。

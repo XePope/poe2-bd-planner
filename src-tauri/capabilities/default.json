@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "PoE2 BD 规划器桌面窗口权限",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

@@ -20,6 +20,9 @@ data/manifest.json
 
 # src/generated/ 不排除：game-cache.json 与 centre-art.json 是页面唯一数据源，随源码提交
 
+# Tauri 桌面构建产物
+src-tauri/target/
+
 # 系统文件
 .DS_Store
 Thumbs.db
