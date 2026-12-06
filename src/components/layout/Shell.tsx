@@ -27,6 +27,7 @@ export function Shell() {
   const entries = stage ? stageEntries(doc, stage.id) : undefined
   const { catalog, tree, passiveIds, language, setLanguage, locales } = useGameData()
   const [confirmNew, setConfirmNew] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(true)
 
   const requestExport = useCallback(() => {
     downloadOfficialBuild(useBuildStore.getState().doc)
@@ -184,6 +185,17 @@ export function Shell() {
         )}
       >
         浏览器里的当前草稿会被一份新的三阶段文档替换。尚未导出的内容请先导出。
+      </Modal>
+      <Modal
+        open={aboutOpen}
+        title="关于"
+        dismissOnOverlay={false}
+        onClose={() => setAboutOpen(false)}
+        footer={<button type="button" className="btn btn-primary" onClick={() => setAboutOpen(false)}>关闭</button>}
+      >
+        <p className="about-line">作者：XePope</p>
+        <p className="about-line">QQ群：1031411700</p>
+        <p className="about-line">版本：0.1</p>
       </Modal>
     </>
   )

@@ -797,6 +797,21 @@ export function addSupport(doc: BuildDocument, skillId: string, gemId: string): 
   skill.support_skills = supports
 }
 
+/** 只在同一个技能的辅助宝石之间换序；空槽位和主技能都不参与。 */
+export function moveSupport(doc: BuildDocument, skillId: string, from: number, to: number): void {
+  const index = skillIndex(doc, skillId)
+  if (index < 0 || from === to || !Number.isInteger(from) || !Number.isInteger(to)) {
+    return
+  }
+  const supports = doc.skills[index].support_skills ?? []
+  if (from < 0 || to < 0 || from >= supports.length || to >= supports.length) {
+    return
+  }
+  const [moved] = supports.splice(from, 1)
+  supports.splice(to, 0, moved)
+  doc.skills[index].support_skills = supports
+}
+
 export function patchSupport(
   doc: BuildDocument,
   skillId: string,

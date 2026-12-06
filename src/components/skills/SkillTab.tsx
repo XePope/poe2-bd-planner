@@ -30,6 +30,7 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
   const patchSkill = useBuildStore((state) => state.patchSkill)
   const deleteSkill = useBuildStore((state) => state.deleteSkill)
   const moveSkill = useBuildStore((state) => state.moveSkill)
+  const moveSupport = useBuildStore((state) => state.moveSupport)
   const addSupport = useBuildStore((state) => state.addSupport)
   const patchSupport = useBuildStore((state) => state.patchSupport)
   const deleteSupport = useBuildStore((state) => state.deleteSupport)
@@ -40,6 +41,8 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
   const [category, setCategory] = useState('all')
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [dropTargetId, setDropTargetId] = useState<string | null>(null)
+  const [draggingSupport, setDraggingSupport] = useState<number | null>(null)
+  const [dropSupport, setDropSupport] = useState<number | null>(null)
 
   const skills = stage ? stageEntries(doc, stage.id)?.skills ?? [] : []
   const selected = skills.find((item) => String(item.index) === skillId) ?? null
@@ -93,6 +96,18 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
     moveSkill(stage.id, sourceId, targetId)
   }
 
+  const onDropSupport = (event: DragEvent<HTMLDivElement>, target: number) => {
+    event.preventDefault()
+    const raw = event.dataTransfer.getData('text/plain') || (draggingSupport === null ? '' : String(draggingSupport))
+    const from = Number(raw)
+    setDraggingSupport(null)
+    setDropSupport(null)
+    if (!Number.isInteger(from) || from < 0 || from >= supports.length || from === target || !selected) {
+      return
+    }
+    moveSupport(stage.id, String(selected.index), from, target)
+  }
+
   return (
     <div className="tab-pane">
       <InfoBanner>
@@ -128,7 +143,7 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
                 setDropTargetId(null)
               }}
             >
-              <span className="dot" />
+              <span className="drag-handle" title="拖动排序" aria-hidden="true">⠿</span>
               <span className="name">
                 {gemName(catalog, item.skill.id, language)}
                 <span className="meta"> {gemTier(catalog, item.skill.id) ?? '—'} · 辅助 {item.skill.support_skills?.length ?? 0}</span>
@@ -179,11 +194,30 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
                         label={support ? gemName(catalog, support.id, language) : `辅助 ${index + 1}`}
                         onClick={() => openPick('support', support ? index : null)}
                         onRemove={support ? () => selected && deleteSupport(stage.id, String(selected.index), index) : undefined}
+                        draggable={Boolean(support)}
+                        onDragStart={support ? (event) => {
+                          event.dataTransfer.setData('text/plain', String(index))
+                          event.dataTransfer.effectAllowed = 'move'
+                          setDraggingSupport(index)
+                        } : undefined}
+                        onDragOver={support && draggingSupport !== null ? (event) => {
+                          event.preventDefault()
+                          event.dataTransfer.dropEffect = 'move'
+                          setDropSupport(index)
+                        } : undefined}
+                        onDragLeave={support ? () => setDropSupport((current) => (current === index ? null : current)) : undefined}
+                        onDrop={support ? (event) => onDropSupport(event, index) : undefined}
+                        onDragEnd={() => {
+                          setDraggingSupport(null)
+                          setDropSupport(null)
+                        }}
+                        dragging={draggingSupport === index}
+                        dropTarget={dropSupport === index && draggingSupport !== index}
                       />
                     )
                   })}
                 </div>
-                <p className="hint">点击槽位更换宝石，右上角 ✕ 移除辅助宝石。</p>
+                <p className="hint">点击槽位更换宝石，右上角 ✕ 移除辅助宝石；辅助宝石之间可左右拖动换序。</p>
               </>
             )}
           </div>

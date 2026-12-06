@@ -1,3 +1,4 @@
+import type { DragEvent } from 'react'
 import { localIconUrl } from '../../data/iconUrl'
 import type { CatalogGem } from '../../data/catalog'
 
@@ -12,6 +13,14 @@ export function GemIcon({
   label,
   onClick,
   onRemove,
+  draggable,
+  onDragStart,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onDragEnd,
+  dragging,
+  dropTarget,
 }: {
   gem?: CatalogGem
   color?: CatalogGem['color']
@@ -20,12 +29,28 @@ export function GemIcon({
   label: string
   onClick?: () => void
   onRemove?: () => void
+  draggable?: boolean
+  onDragStart?: (event: DragEvent<HTMLDivElement>) => void
+  onDragOver?: (event: DragEvent<HTMLDivElement>) => void
+  onDragLeave?: (event: DragEvent<HTMLDivElement>) => void
+  onDrop?: (event: DragEvent<HTMLDivElement>) => void
+  onDragEnd?: (event: DragEvent<HTMLDivElement>) => void
+  dragging?: boolean
+  dropTarget?: boolean
 }) {
   const tone = gem?.color ?? color ?? 'w'
   const icon = localIconUrl(gem?.icon)
   const interactive = Boolean(onClick)
   return (
-    <div className={`gem-slot${gem ? ' filled' : ''}${interactive ? ' clickable' : ''}`}>
+    <div
+      className={`gem-slot${gem ? ' filled' : ''}${interactive ? ' clickable' : ''}${dragging ? ' dragging' : ''}${dropTarget ? ' drop-target' : ''}`}
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
+    >
       <button
         type="button"
         className={`gem-slot-face ${tone}`}

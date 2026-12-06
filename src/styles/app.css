@@ -169,6 +169,16 @@ main.dual {
 .aura-item.drop-target { outline: 1px dashed var(--accent2); outline-offset: -2px; }
 .aura-item .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent2); flex-shrink: 0; }
 .aura-item .dot.empty { background: var(--muted); }
+.aura-item .drag-handle {
+  width: 14px;
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: grab;
+  user-select: none;
+}
+.aura-item.active .drag-handle { color: rgba(255, 255, 255, 0.75); }
 .aura-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .aura-item .meta { color: var(--muted); font-size: 11px; }
 .aura-item.active .meta { color: rgba(255, 255, 255, 0.75); }
@@ -443,6 +453,9 @@ details.advanced summary:hover { color: var(--text); }
   width: 64px;
   min-width: 64px;
 }
+.gem-slot[draggable='true'] { cursor: grab; }
+.gem-slot.dragging { opacity: 0.45; }
+.gem-slot.drop-target .gem-slot-face { outline: 2px dashed var(--accent2); outline-offset: 2px; }
 .gem-slot-face {
   position: relative;
   width: 54px;
@@ -513,6 +526,7 @@ details.advanced summary:hover { color: var(--text); }
   font-weight: 600;
 }
 .modal-body { padding: 12px 14px; overflow: auto; }
+.about-line { margin: 4px 0; font-size: 14px; }
 .modal-footer {
   padding: 10px 14px;
   border-top: 1px solid var(--border);

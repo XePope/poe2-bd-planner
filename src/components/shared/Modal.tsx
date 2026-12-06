@@ -8,6 +8,7 @@ export function Modal({
   wide,
   className,
   onClose,
+  dismissOnOverlay = true,
 }: {
   open: boolean
   title: string
@@ -16,12 +17,13 @@ export function Modal({
   wide?: boolean
   className?: string
   onClose: () => void
+  dismissOnOverlay?: boolean
 }) {
   if (!open) {
     return null
   }
   return (
-    <div className="modal-overlay" onMouseDown={onClose}>
+    <div className="modal-overlay" onMouseDown={dismissOnOverlay ? onClose : undefined}>
       <div
         className={`modal-card${wide ? ' wide' : ''}${className ? ` ${className}` : ''}`}
         role="dialog"

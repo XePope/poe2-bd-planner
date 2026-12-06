@@ -6,6 +6,7 @@ import {
   createDefaultDocument,
   duplicateStage,
   moveSkill,
+  moveSupport,
   normalizeDocument,
   patchSupport,
   serializeBuild,
@@ -255,6 +256,28 @@ describe('辅助宝石槽位替换', () => {
       'Metadata/Items/Gems/SupportGemDeadlyCurrent',
     ])
     expect(supports[0].gem_level).toBeUndefined()
+  })
+
+  it('辅助宝石只在自己之间换序，跟随宝石的 gem_level 一起移动', () => {
+    const doc = createDefaultDocument()
+    const stageId = doc.planner.stages[0].id
+    const skillId = addSkill(doc, stageId, 'Metadata/Items/Gems/SkillGemEarthquake')!
+    addSupport(doc, skillId, 'Metadata/Items/Gems/SupportGemFastForward')
+    addSupport(doc, skillId, 'Metadata/Items/Gems/SupportGemDeadlyCurrent')
+    addSupport(doc, skillId, 'Metadata/Items/Gems/SupportGemMartialTempo')
+    patchSupport(doc, skillId, 0, { gem_level: 12 })
+
+    moveSupport(doc, skillId, 0, 2)
+    const supports = stageEntries(doc, stageId)?.skills[0].skill.support_skills ?? []
+    expect(supports.map((row) => row.id)).toEqual([
+      'Metadata/Items/Gems/SupportGemDeadlyCurrent',
+      'Metadata/Items/Gems/SupportGemMartialTempo',
+      'Metadata/Items/Gems/SupportGemFastForward',
+    ])
+    expect(supports[2].gem_level).toBe(12)
+
+    moveSupport(doc, skillId, 2, 3)
+    expect(stageEntries(doc, stageId)?.skills[0].skill.support_skills?.[2].id).toBe('Metadata/Items/Gems/SupportGemFastForward')
   })
 
   it('空 id 不会清掉槽位', () => {

@@ -134,6 +134,10 @@ npm run build:exe
 
 应用图标改 `src-tauri/icons/icon.svg` 后重新导出多尺寸 PNG 和 `icon.ico`。窗口标题、尺寸和图标配置在 `src-tauri/tauri.conf.json`。
 
+日常改动先在 Web 环境（`http://127.0.0.1:5174/`）测试和验证，默认不打包 exe；只有必须在 exe 里复现的问题，或明确要求交付时，才执行 `npm run build:exe`，以免快速迭代期出现版本分裂。
+
 ## 页面怎么用这份缓存
 
 `src/data/loadGameData.ts` 在启动时读入缓存。角色列表、天赋树和中文都来自这里，不再请求 `data/*.json`。
+
+
