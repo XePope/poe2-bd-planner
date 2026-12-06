@@ -120,6 +120,9 @@ export function Shell() {
           </select>
         </div>
         <div className="chrome-right">
+          <span className={`chrome-save${draftAt ? '' : ' dirty'}`}>
+            {draftAt ? '草稿已保存' : '正在保存草稿'}
+          </span>
           <select
             aria-label="语言"
             value={locales[language] ? language : 'zh-Hans'}
@@ -128,9 +131,6 @@ export function Shell() {
             <option value="zh-Hans">简体</option>
             <option value="zh-Hant">繁体</option>
           </select>
-          <span className={`chrome-save${draftAt ? '' : ' dirty'}`}>
-            {draftAt ? '草稿已保存' : '正在保存草稿'}
-          </span>
         </div>
       </header>
       <nav className="tabs">
