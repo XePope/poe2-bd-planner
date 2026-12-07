@@ -141,3 +141,4 @@ npm run build:exe
 `src/data/loadGameData.ts` 在启动时读入缓存。角色列表、天赋树和中文都来自这里，不再请求 `data/*.json`。
 
 
+

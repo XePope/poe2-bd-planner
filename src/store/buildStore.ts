@@ -64,7 +64,7 @@ interface BuildState {
   addStage: () => void
   duplicateStage: (stageId: string) => void
   deleteStage: (stageId: string) => void
-  moveStage: (stageId: string, direction: -1 | 1) => void
+  moveStage: (sourceId: string, targetId: string) => void
   setPassive: (stageId: string, tree: PassiveTreeState) => void
   clearPassive: (stageId: string) => void
   addSkill: (stageId: string, gemId: string) => void
@@ -132,23 +132,19 @@ export const useBuildStore = create<BuildState>()(immer((set) => ({
   patchStage: (stageId, patch) => set((state) => {
     patchStage(state.doc, stageId, patch)
   }),
-  addStage: () => {
-    const id = addStage(useBuildStore.getState().doc)
-    set((state) => {
-      state.activeStageId = id
-      state.skillId = null
-    })
-  },
-  duplicateStage: (stageId) => {
-    const id = duplicateStage(useBuildStore.getState().doc, stageId)
+  addStage: () => set((state) => {
+    const id = addStage(state.doc)
+    state.activeStageId = id
+    state.skillId = null
+  }),
+  duplicateStage: (stageId) => set((state) => {
+    const id = duplicateStage(state.doc, stageId)
     if (!id) {
       return
     }
-    set((state) => {
-      state.activeStageId = id
-      state.skillId = firstSkillId(state.doc, id)
-    })
-  },
+    state.activeStageId = id
+    state.skillId = firstSkillId(state.doc, id)
+  }),
   deleteStage: (stageId) => set((state) => {
     if (state.doc.planner.stages.length <= 1) {
       return
@@ -161,8 +157,8 @@ export const useBuildStore = create<BuildState>()(immer((set) => ({
       state.skillId = next ? firstSkillId(state.doc, next.id) : null
     }
   }),
-  moveStage: (stageId, direction) => set((state) => {
-    moveStage(state.doc, stageId, direction)
+  moveStage: (sourceId, targetId) => set((state) => {
+    moveStage(state.doc, sourceId, targetId)
   }),
   setPassive: (stageId, tree) => set((state) => {
     applyAllocation(state.doc, stageId, tree, currentLookup())

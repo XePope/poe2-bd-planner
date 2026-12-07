@@ -657,19 +657,26 @@ export function addStage(doc: BuildDocument): string {
   return stage.id
 }
 
+/** 记录都是可 JSON 化的数据；用 JSON 往返复制，兼容 Immer 的 draft 代理（structuredClone 不支持代理）。 */
+function cloneRecord<T>(entry: T): T {
+  return JSON.parse(JSON.stringify(entry)) as T
+}
+
 export function duplicateStage(doc: BuildDocument, stageId: string): string | null {
   const stage = plannerStage(doc, stageId)
   if (!stage) {
     return null
   }
-  const copy = stageRecord(`${stage.name} 副本`, stage.level_interval, stage.notes)
+  const copy = stageRecord(`${stage.name} 副本`, [...stage.level_interval] as LevelInterval, stage.notes)
   const index = doc.planner.stages.findIndex((item) => item.id === stageId)
   doc.planner.stages.splice(index + 1, 0, copy)
   const owned = (entry: StageOwnedRecord) => entry.planner_stage_id === stageId
     || (!entry.planner_stage_id && sameInterval(entry.level_interval, stage.level_interval))
-  doc.passives.push(...doc.passives.filter(owned).map((entry) => ({ ...structuredClone(entry), planner_stage_id: copy.id })))
-  doc.skills.push(...doc.skills.filter(owned).map((entry) => ({ ...structuredClone(entry), planner_stage_id: copy.id })))
-  doc.inventory_slots.push(...doc.inventory_slots.filter(owned).map((entry) => ({ ...structuredClone(entry), planner_stage_id: copy.id })))
+  const duplicate = <T extends StageOwnedRecord>(entries: T[]): T[] =>
+    entries.filter(owned).map((entry) => ({ ...cloneRecord(entry), planner_stage_id: copy.id }))
+  doc.passives.push(...duplicate(doc.passives))
+  doc.skills.push(...duplicate(doc.skills))
+  doc.inventory_slots.push(...duplicate(doc.inventory_slots))
   return copy.id
 }
 
@@ -689,14 +696,15 @@ export function deleteStage(doc: BuildDocument, stageId: string): void {
   doc.inventory_slots = doc.inventory_slots.filter((slot) => !owned(slot))
 }
 
-export function moveStage(doc: BuildDocument, stageId: string, direction: -1 | 1): void {
-  const index = doc.planner.stages.findIndex((stage) => stage.id === stageId)
-  const target = index + direction
-  if (index < 0 || target < 0 || target >= doc.planner.stages.length) {
+/** 把 source 阶段移到 target 所在的位置；只改阶段顺序，不动各阶段归属的记录。 */
+export function moveStage(doc: BuildDocument, sourceId: string, targetId: string): void {
+  const from = doc.planner.stages.findIndex((stage) => stage.id === sourceId)
+  const to = doc.planner.stages.findIndex((stage) => stage.id === targetId)
+  if (from < 0 || to < 0 || from === to) {
     return
   }
-  const [stage] = doc.planner.stages.splice(index, 1)
-  doc.planner.stages.splice(target, 0, stage)
+  const [stage] = doc.planner.stages.splice(from, 1)
+  doc.planner.stages.splice(to, 0, stage)
 }
 
 function stageIntervalForNew(doc: BuildDocument, stage: PlannerStage): LevelInterval | undefined {

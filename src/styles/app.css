@@ -171,6 +171,9 @@ main.dual {
 .aura-item .dot.empty { background: var(--muted); }
 .aura-item .drag-handle {
   width: 14px;
+  height: auto;
+  border-radius: 0;
+  background: none;
   flex-shrink: 0;
   color: var(--muted);
   font-size: 15px;

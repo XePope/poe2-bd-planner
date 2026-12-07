@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type DragEvent } from 'react'
 import { useGameData } from '../../data/GameDataContext'
 import { useActiveStage, useBuildStore } from '../../store/buildStore'
 import { ClassSwitch } from '../shared/ClassSwitch'
@@ -25,6 +25,19 @@ export function OverviewTab() {
   const stage = useActiveStage()
   const { treeError, catalog } = useGameData()
   const [pending, setPending] = useState<Pending | null>(null)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null)
+
+  const onDropStage = (event: DragEvent<HTMLDivElement>, targetId: string) => {
+    event.preventDefault()
+    const sourceId = event.dataTransfer.getData('text/plain') || draggingId
+    setDraggingId(null)
+    setDropTargetId(null)
+    if (!sourceId || sourceId === targetId || !doc.planner.stages.some((item) => item.id === sourceId)) {
+      return
+    }
+    moveStage(sourceId, targetId)
+  }
 
   return (
     <div className="tab-pane">
@@ -42,10 +55,28 @@ export function OverviewTab() {
           {doc.planner.stages.map((item, index) => (
             <div
               key={item.id}
-              className={`aura-item${item.id === activeStageId ? ' active' : ''}`}
+              draggable
+              className={`aura-item${item.id === activeStageId ? ' active' : ''}${draggingId === item.id ? ' dragging' : ''}${dropTargetId === item.id && draggingId !== item.id ? ' drop-target' : ''}`}
+              title="拖动调整阶段顺序"
               onClick={() => setStage(item.id)}
+              onDragStart={(event) => {
+                event.dataTransfer.setData('text/plain', item.id)
+                event.dataTransfer.effectAllowed = 'move'
+                setDraggingId(item.id)
+              }}
+              onDragOver={(event) => {
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                setDropTargetId(item.id)
+              }}
+              onDragLeave={() => setDropTargetId((current) => (current === item.id ? null : current))}
+              onDrop={(event) => onDropStage(event, item.id)}
+              onDragEnd={() => {
+                setDraggingId(null)
+                setDropTargetId(null)
+              }}
             >
-              <span className="dot" />
+              <span className="dot drag-handle" title="拖动排序">⠿</span>
               <span className="name">
                 {item.name}
                 <span className="meta"> Lv{item.level_interval[0]}-{item.level_interval[1]}</span>
@@ -159,11 +190,7 @@ export function OverviewTab() {
                   />
                 </Row>
                 <Row label="顺序">
-                  <div className="inline-actions">
-                    <button type="button" className="btn" onClick={() => moveStage(stage.id, -1)}>上移</button>
-                    <button type="button" className="btn" onClick={() => moveStage(stage.id, 1)}>下移</button>
-                    <Hint>阶段按这份顺序阅读，不随等级自动切换。</Hint>
-                  </div>
+                  <Hint>左侧列表可拖动排序；阶段按这份顺序阅读，不随等级自动切换。</Hint>
                 </Row>
               </Fieldset>
             ) : null}
