@@ -1,5 +1,8 @@
 import { categoryTitle, gemTagList, gemTitle, type CatalogGem, type CatalogLanguage, type GemCategory } from './catalog'
 
+/** any 用于升华主技能的后继槽位：主技能石和辅助技能石都能放。 */
+export type GemCutKind = 'main' | 'support' | 'any'
+
 /** 游戏宝石切割左侧列表的顺序。Id 是 SkillCraftingData.Id。 */
 const CATEGORY_ORDER = ['Monk', 'Assassin', 'Sorceress', 'Witch', 'Druid', 'Templar', 'Brute', 'Marauder', 'Mercenary', 'Gladiator', 'Huntress', 'Ranger']
 
@@ -54,7 +57,7 @@ function matchesQuery(gem: CatalogGem, query: string, language: CatalogLanguage)
 export function cutGroups(
   gems: CatalogGem[],
   options: {
-    kind: 'main' | 'support'
+    kind: GemCutKind
     category: string
     equipped: ReadonlySet<string>
     query: string
@@ -63,7 +66,7 @@ export function cutGroups(
 ): GemCutGroup[] {
   const query = options.query.trim().toLowerCase()
   const picked = gems.filter((gem) => {
-    const kindOk = options.kind === 'support' ? gem.kind === 'support' : gem.kind !== 'support'
+    const kindOk = options.kind === 'any' ? true : options.kind === 'support' ? gem.kind === 'support' : gem.kind !== 'support'
     if (!kindOk || !matchesQuery(gem, query, options.language)) {
       return false
     }

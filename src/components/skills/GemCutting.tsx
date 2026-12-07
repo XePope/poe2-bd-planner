@@ -1,4 +1,4 @@
-import { categoryLabel, cutGroups, orderedCategories } from '../../data/gemCutting'
+import { categoryLabel, cutGroups, orderedCategories, type GemCutKind } from '../../data/gemCutting'
 import { gemTitle, type Catalog, type CatalogGem, type CatalogLanguage } from '../../data/catalog'
 import { localIconUrl } from '../../data/iconUrl'
 
@@ -15,7 +15,7 @@ export function GemCutting({
 }: {
   catalog: Catalog
   language: CatalogLanguage
-  kind: 'main' | 'support'
+  kind: GemCutKind
   category: string
   equipped: ReadonlySet<string>
   query: string

@@ -1,6 +1,6 @@
 import { useState, type DragEvent } from 'react'
-import { gemTitle, type Catalog, type CatalogLanguage } from '../../data/catalog'
-import { defaultGemCategory, gemTierLabel } from '../../data/gemCutting'
+import { gemTitle, isAscendancyGem, type Catalog, type CatalogLanguage } from '../../data/catalog'
+import { defaultGemCategory, gemTierLabel, type GemCutKind } from '../../data/gemCutting'
 import { useGameData } from '../../data/GameDataContext'
 import { stageEntries } from '../../model/document'
 import { MAX_SUPPORTS } from '../../model/slots'
@@ -50,6 +50,8 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
   const supports = skill?.support_skills ?? []
   const mainGem = catalog.gems.find((gem) => gem.id === skill?.id)
   const supportGems = supports.map((support) => catalog.gems.find((gem) => gem.id === support.id))
+  /** 升华主技能能命令其他技能，后继槽位因此既能放辅助石也能放主技能石。 */
+  const supportKind: GemCutKind = mainGem && isAscendancyGem(mainGem.id) ? 'any' : 'support'
 
   const openPick = (next: 'add' | 'replace' | 'support', slot: number | null = null) => {
     setQuery('')
@@ -112,7 +114,7 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
     <div className="tab-pane">
       <InfoBanner>
         <b>技能</b>
-        ：先选主动技能或精神技能，再加辅助宝石。挑选时按武器类型和等阶浏览。
+        ：先选主动技能或精神技能，再加辅助宝石。升华主技能的后继槽位也能放主技能石，用来命令其他技能。
       </InfoBanner>
       <main className="dual">
         <div className="panel">
@@ -191,7 +193,7 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
                         gem={gem}
                         color={gem?.color}
                         tier={support ? gemTier(catalog, support.id) : undefined}
-                        label={support ? gemName(catalog, support.id, language) : `辅助 ${index + 1}`}
+                        label={support ? gemName(catalog, support.id, language) : `${supportKind === 'any' ? '链接' : '辅助'} ${index + 1}`}
                         onClick={() => openPick('support', support ? index : null)}
                         onRemove={support ? () => selected && deleteSupport(stage.id, String(selected.index), index) : undefined}
                         draggable={Boolean(support)}
@@ -217,7 +219,11 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
                     )
                   })}
                 </div>
-                <p className="hint">点击槽位更换宝石，右上角 ✕ 移除辅助宝石；辅助宝石之间可左右拖动换序。</p>
+                <p className="hint">
+                  {supportKind === 'any'
+                    ? '升华技能的后继槽位可放主技能石或辅助宝石，右上角 ✕ 移除，槽位之间可左右拖动换序。'
+                    : '点击槽位更换宝石，右上角 ✕ 移除辅助宝石；辅助宝石之间可左右拖动换序。'}
+                </p>
               </>
             )}
           </div>
@@ -227,15 +233,15 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
         open={picking != null}
         wide
         className="picker"
-        title={picking === 'support' ? '辅助宝石' : '技能宝石'}
+        title={picking === 'support' ? (supportKind === 'any' ? '技能或辅助宝石' : '辅助宝石') : '技能宝石'}
         onClose={closePick}
       >
         <GemCutting
           catalog={catalog}
           language={language}
-          kind={picking === 'support' ? 'support' : 'main'}
+          kind={picking === 'support' ? supportKind : 'main'}
           category={category}
-          equipped={equippedGemIds(skills, picking)}
+          equipped={equippedGemIds(skills, picking, supportKind === 'any')}
           query={query}
           onCategory={setCategory}
           onQuery={setQuery}
@@ -249,12 +255,16 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
 function equippedGemIds(
   skills: { skill: { id: string; support_skills?: { id: string }[] } }[],
   picking: null | 'add' | 'replace' | 'support',
+  linkMain: boolean,
 ): Set<string> {
   const ids = new Set<string>()
   for (const item of skills) {
     if (picking === 'support') {
       for (const support of item.skill.support_skills ?? []) {
         ids.add(support.id)
+      }
+      if (linkMain) {
+        ids.add(item.skill.id)
       }
     } else {
       ids.add(item.skill.id)

@@ -35,6 +35,11 @@ export function gemTagList(gem: CatalogGem, language: CatalogLanguage): string[]
   return language === 'zh-Hant' && gem.tagsHant?.length ? gem.tagsHant : gem.tags
 }
 
+/** 升华宝石来自 SkillGemAscendancy 系列，可命令触发其他技能，后继槽位因此也能放主技能石。 */
+export function isAscendancyGem(id: string): boolean {
+  return /SkillGemAscendancy/.test(id)
+}
+
 export function categoryTitle(category: GemCategory, language: CatalogLanguage): string {
   return language === 'zh-Hant' && category.nameHant ? category.nameHant : category.name
 }

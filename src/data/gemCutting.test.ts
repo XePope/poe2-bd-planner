@@ -46,6 +46,29 @@ describe('gem cutting groups', () => {
     expect(groups.at(-1)?.gems.map((item) => item.name)).toEqual(['熔岩冲击'])
   })
 
+  it('kind=any 同时列出主技能石与辅助宝石', () => {
+    const groups = cutGroups(gems, {
+      kind: 'any',
+      category: 'all',
+      equipped: new Set(),
+      query: '',
+      language: 'zh-Hans',
+    })
+    const names = groups.flatMap((group) => group.gems.map((item) => item.name)).sort()
+    expect(names).toEqual(['回旋挥斩', '快速攻击', '熔岩冲击', '刺骨寒冰', '闪电战矛'].sort())
+  })
+
+  it('kind=any 搜索时匹配两类宝石', () => {
+    const groups = cutGroups(gems, {
+      kind: 'any',
+      category: 'all',
+      equipped: new Set(),
+      query: '快速',
+      language: 'zh-Hans',
+    })
+    expect(groups.flatMap((group) => group.gems.map((item) => item.name))).toEqual(['快速攻击'])
+  })
+
   it('opens on the class category and keeps the game list order', () => {
     expect(defaultGemCategory('Huntress', categories)).toBe('Huntress')
     expect(defaultGemCategory('Warrior', categories)).toBe('all')

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gemTagList, gemTitle, type CatalogGem } from './catalog'
+import { gemTagList, gemTitle, isAscendancyGem, type CatalogGem } from './catalog'
 
 const gem: CatalogGem = {
   id: 'Metadata/Items/Gems/SkillGemVolcanicFissure',
@@ -27,5 +27,17 @@ describe('gem names', () => {
     const hansOnly: CatalogGem = { ...gem, nameHant: undefined, tagsHant: undefined }
     expect(gemTitle(hansOnly, 'zh-Hant')).toBe('火山裂缝')
     expect(gemTagList(hansOnly, 'zh-Hant')).toEqual(['攻击', '火焰'])
+  })
+})
+
+describe('ascendancy gems', () => {
+  it('recognises both SkillGemAscendancy path spellings', () => {
+    expect(isAscendancyGem('Metadata/Items/Gem/SkillGemAscendancyUnboundAvatar')).toBe(true)
+    expect(isAscendancyGem('Metadata/Items/Gems/SkillGemAscendancyVirtuousBarrier')).toBe(true)
+  })
+
+  it('does not treat normal or unique gems as ascendancy', () => {
+    expect(isAscendancyGem('Metadata/Items/Gems/SkillGemVolcanicFissure')).toBe(false)
+    expect(isAscendancyGem('Metadata/Items/Gem/UniqueSkillGemWitheringPresence')).toBe(false)
   })
 })
