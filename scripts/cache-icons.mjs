@@ -53,7 +53,7 @@ async function writeImage(target, image) {
   await rename(temp, target)
 }
 
-/** 图标目录只保留 PNG，清掉早期从图片 CDN 下载的 webp。 */
+/** 清掉早期从图片 CDN 下载、混在 Art/ 下的旧 webp。centre/ 里的中心立绘是有效数据，不能碰。 */
 async function removeLegacyWebp(dir) {
   let removed = 0
   let entries
@@ -145,7 +145,7 @@ try {
   opened.close()
 }
 
-const removed = await removeLegacyWebp(iconRoot)
+const removed = await removeLegacyWebp(path.join(iconRoot, 'Art'))
 await mkdir(path.dirname(progressPath), { recursive: true })
 await writeFile(progressPath, JSON.stringify({
   at: new Date().toISOString(),

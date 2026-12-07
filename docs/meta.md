@@ -110,7 +110,7 @@ npm run build -- --force
 | `npm run icons` | 提取天赋树和 `data/gems.json` 里用到的图标，已有的文件跳过 |
 | `npm run icons -- --force` | 重新提取 |
 
-图标来自本机国际服客户端 `Content.ggpk` 里的 DDS 文件：天赋是 `Art/2DArt/...`，宝石是 `Art/2DItems/Gems/...`。解码成 PNG 存到 `data/icons`，页面只读这份本地目录。中断后重跑会从缺的那张继续。客户端路径在 `scripts/ggpk-path.mjs`。
+图标来自本机国际服客户端 `Content.ggpk` 里的 DDS 文件：天赋是 `Art/2DArt/...`，宝石是 `Art/2DItems/Gems/...`。解码成 PNG 存到 `data/icons`，页面只读这份本地目录。中断后重跑会从缺的那张继续。客户端路径在 `scripts/ggpk-path.mjs`。图标是 PNG，中心立绘是 `data/icons/centre` 下的 webp，两条管线各自只写自己的目录：图标脚本的旧 webp 清理只作用于 `data/icons/Art`，不碰 `centre`。
 
 ### `npm run centre`
 
@@ -139,5 +139,6 @@ npm run build:exe
 ## 页面怎么用这份缓存
 
 `src/data/loadGameData.ts` 在启动时读入缓存。角色列表、天赋树和中文都来自这里，不再请求 `data/*.json`。
+
 
 
