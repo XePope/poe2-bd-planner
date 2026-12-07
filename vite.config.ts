@@ -81,8 +81,8 @@ export default defineConfig({
   base: './',
   build: {
     outDir: 'dist',
-    // closeBundle 覆盖复制数据与图标；不清空目录以避开沙箱批量删除保护
-    emptyOutDir: false,
+    // 每次构建先清空产物，避免上一次的 JS/CSS 残留被打进 exe；closeBundle 随后复制数据与图标
+    emptyOutDir: true,
   },
   server: {
     host: '127.0.0.1',

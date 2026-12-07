@@ -130,18 +130,14 @@ npm run build -- --force
 npm run build:exe
 ```
 
-这一步只做类型检查、Vite 打包和 Rust 编译，把 `dist/` 编进单个 exe，不重跑上面的数据管线。要更新游戏数据先执行 `npm run build`。默认产物在 `src-tauri/target/release/poe2-bd-planner.exe`；设置 `CARGO_TARGET_DIR` 时按该目录取。
+这一步只做类型检查、Vite 打包和 Rust 编译，把 `dist/` 编进单个 exe，不重跑上面的数据管线。Vite 每次构建先清空 `dist/`，只保留本次生成的资源，避免上一次的 JS/CSS 残留被打进 exe；随后由打包插件复制数据与图标。要更新游戏数据先执行 `npm run build`。默认产物在 `src-tauri/target/release/poe2-bd-planner.exe`；设置 `CARGO_TARGET_DIR` 时按该目录取。
 
 应用图标改 `src-tauri/icons/icon.svg` 后重新导出多尺寸 PNG 和 `icon.ico`。窗口标题、尺寸和图标配置在 `src-tauri/tauri.conf.json`。
 
-日常改动先在 Web 环境（`http://127.0.0.1:5174/`）测试和验证，默认不打包 exe；只有必须在 exe 里复现的问题，或明确要求交付时，才执行 `npm run build:exe`，以免快速迭代期出现版本分裂。
+何时执行这条命令见工作区 [AGENTS.md](../../game/AGENTS.md#构建与迭代)：迭代时非必要不主动构建 exe。
 
 ## 页面怎么用这份缓存
 
 `src/data/loadGameData.ts` 在启动时读入缓存。角色列表、天赋树和中文都来自这里，不再请求 `data/*.json`。
-
-
-
-
 
 

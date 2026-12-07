@@ -130,7 +130,7 @@ Build
 
 ## 5. 桌面程序
 
-`npm run build:exe` 用 Tauri 打出一个 Windows 裸 exe。`dist/` 整体编进二进制，运行时只读嵌入的前端资源、缓存和图标，不需要附带 `icons/` 或其他外部文件；运行系统需要 WebView2。构建只做类型检查、Vite 打包和 Rust 编译，不重跑数据管线；更新游戏数据仍走 `npm run build`。
+`npm run build:exe` 用 Tauri 打出一个 Windows 裸 exe。`dist/` 整体编进二进制，运行时只读嵌入的前端资源、缓存和图标，不需要附带 `icons/` 或其他外部文件；运行系统需要 WebView2。构建只做类型检查、Vite 打包和 Rust 编译，不重跑数据管线；每次构建前清空 `dist/`，避免旧资源混进产物，详见 [meta.md](meta.md#桌面-exe)。更新游戏数据仍走 `npm run build`。
 
 图标源文件是 `src-tauri/icons/icon.svg`，导出多尺寸 PNG 和 `icon.ico`，同时用于窗口和 exe 文件图标。窗口标题、尺寸与图标配置在 `src-tauri/tauri.conf.json`。
 
@@ -169,6 +169,7 @@ poe2-bd-planner/
 ```
 
 类型定义在 `src/model/document.ts`。阶段列表、当前阶段的过滤和技能、装备的增删都在这个文件里完成。
+
 
 
 
