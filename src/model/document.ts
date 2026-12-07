@@ -15,6 +15,8 @@ export type StageOwned = {
   planner_stage_id?: string
   /** 导出合并共用天赋时写入，导入时展开为逐阶段记录；展开后从内部对象移除。 */
   planner_shared_stages?: string[]
+  /** 合并记录里每个阶段原本的武器组；游戏不读，仅用于本工具导入还原。 */
+  planner_shared_weapon_sets?: Record<string, 1 | 2>
 }
 
 export interface BuildPassive extends StageOwned {
@@ -248,7 +250,9 @@ function expandSharedPassives(planner: PlannerData, passives: BuildPassive[]): v
   const expanded: BuildPassive[] = []
   for (const passive of passives) {
     const shared = passive.planner_shared_stages
+    const sharedSets = passive.planner_shared_weapon_sets
     delete passive.planner_shared_stages
+    delete passive.planner_shared_weapon_sets
     if (!shared?.length) {
       expanded.push(passive)
       continue
@@ -258,11 +262,18 @@ function expandSharedPassives(planner: PlannerData, passives: BuildPassive[]): v
       if (!stage) {
         continue
       }
-      expanded.push({
+      const copy: BuildPassive = {
         ...structuredClone(passive),
         planner_stage_id: stageId,
         level_interval: stage.level_interval,
-      })
+      }
+      const weapon = sharedSets?.[stageId]
+      if (weapon === 1 || weapon === 2) {
+        copy.weapon_set = weapon
+      } else {
+        delete copy.weapon_set
+      }
+      expanded.push(copy)
     }
   }
   passives.splice(0, passives.length, ...expanded)
@@ -398,6 +409,17 @@ function passiveRecord(entry: unknown): BuildPassive | null {
   }
   if (row.weapon_set === 1 || row.weapon_set === 2) {
     passive.weapon_set = row.weapon_set
+  }
+  if (row.planner_shared_weapon_sets && typeof row.planner_shared_weapon_sets === 'object') {
+    const sets: Record<string, 1 | 2> = {}
+    for (const [stageId, value] of Object.entries(row.planner_shared_weapon_sets)) {
+      if ((value === 1 || value === 2) && asString(stageId).trim()) {
+        sets[asString(stageId).trim()] = value
+      }
+    }
+    if (Object.keys(sets).length) {
+      passive.planner_shared_weapon_sets = sets
+    }
   }
   const text = optionalText(row.additional_text)
   if (text) {
@@ -960,16 +982,16 @@ export function serializeBuild(doc: BuildDocument): Record<string, unknown> {
 
 /**
  * 游戏对同一个天赋 id 的多条记录只认第一条：阶段二的共用点因此缺失。
- * 导出时按 (id, weapon_set) 合并成一条连续区间记录，并记下来源阶段供本工具重新打开时还原。
+ * 导出时按 id 合并成一条连续区间记录，武器组差异记在 planner_shared_weapon_sets，
+ * 供本工具重新打开时按阶段还原；游戏只看合并后的这一条。
  */
 function serializePassives(passives: BuildPassive[]): BuildPassive[] {
   const groups = new Map<string, BuildPassive[]>()
   for (const passive of passives) {
-    const key = `${passive.id}|${passive.weapon_set ?? ''}`
-    if (!groups.has(key)) {
-      groups.set(key, [])
+    if (!groups.has(passive.id)) {
+      groups.set(passive.id, [])
     }
-    groups.get(key)!.push(passive)
+    groups.get(passive.id)!.push(passive)
   }
   const out: BuildPassive[] = []
   for (const group of groups.values()) {
@@ -992,6 +1014,15 @@ function serializePassives(passives: BuildPassive[]): BuildPassive[] {
       .filter((id): id is string => Boolean(id))
     if (stageIds.length) {
       merged.planner_shared_stages = [...new Set(stageIds)]
+      const weaponSets: Record<string, 1 | 2> = {}
+      for (const entry of group) {
+        if (entry.planner_stage_id && (entry.weapon_set === 1 || entry.weapon_set === 2)) {
+          weaponSets[entry.planner_stage_id] = entry.weapon_set
+        }
+      }
+      if (Object.keys(weaponSets).length) {
+        merged.planner_shared_weapon_sets = weaponSets
+      }
     }
     out.push(merged)
   }
@@ -1008,6 +1039,9 @@ function serializePassive(passive: BuildPassive): BuildPassive {
   }
   if (passive.weapon_set) {
     out.weapon_set = passive.weapon_set
+  }
+  if (passive.planner_shared_weapon_sets) {
+    out.planner_shared_weapon_sets = passive.planner_shared_weapon_sets
   }
   if (passive.additional_text) {
     out.additional_text = passive.additional_text

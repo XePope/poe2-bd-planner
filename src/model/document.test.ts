@@ -225,7 +225,7 @@ describe('跨阶段共用天赋导出', () => {
     expect(early.id).not.toBe(late.id)
   })
 
-  it('不同武器组的同 id 分开写，不合并', () => {
+  it('武器组不同的同 id 也合并，避免游戏只认第一条导致后一阶段缺失', () => {
     const doc = createDefaultDocument()
     const [early, late] = doc.planner.stages
     doc.passives.push(
@@ -233,7 +233,39 @@ describe('跨阶段共用天赋导出', () => {
       { id, planner_stage_id: late.id, level_interval: late.level_interval, weapon_set: 2 },
     )
     const file = serializeBuild(doc) as { passives: Array<Record<string, unknown>> }
-    expect(file.passives).toHaveLength(2)
+    expect(file.passives).toHaveLength(1)
+    expect(file.passives[0].level_interval).toEqual([1, 60])
+    expect(file.passives[0].planner_shared_stages).toEqual([early.id, late.id])
+    expect(file.passives[0].planner_shared_weapon_sets).toEqual({ [early.id]: 1, [late.id]: 2 })
+  })
+
+  it('四个共用节点混用武器组时，每种 id 仍只导出一条', () => {
+    const doc = createDefaultDocument()
+    const [early, late] = doc.planner.stages
+    const ids = ['attack45', 'attack43', 'attack42', 'attack41__']
+    for (const id of ids) {
+      doc.passives.push({ id, planner_stage_id: early.id, level_interval: early.level_interval })
+      doc.passives.push({ id, planner_stage_id: late.id, level_interval: late.level_interval, weapon_set: 1 })
+    }
+    const file = serializeBuild(doc) as { passives: Array<Record<string, unknown>> }
+    expect(file.passives).toHaveLength(4)
+    expect(file.passives.map((row) => row.id)).toEqual(ids)
+    expect(file.passives.every((row) => (row.planner_shared_stages as string[]).length === 2)).toBe(true)
+  })
+
+  it('合并记录重新打开后，各阶段恢复自己的武器组', () => {
+    const doc = createDefaultDocument()
+    const [early, late] = doc.planner.stages
+    doc.passives.push(
+      { id, planner_stage_id: early.id, level_interval: early.level_interval },
+      { id, planner_stage_id: late.id, level_interval: late.level_interval, weapon_set: 2 },
+    )
+    const restored = normalizeDocument(serializeBuild(doc))
+    const [first, second] = restored.planner.stages
+    expect(restored.passives).toHaveLength(2)
+    expect(stageEntries(restored, first.id)?.passives[0].weapon_set).toBeUndefined()
+    expect(stageEntries(restored, second.id)?.passives[0].weapon_set).toBe(2)
+    expect(restored.passives.every((row) => !row.planner_shared_weapon_sets)).toBe(true)
   })
 })
 
