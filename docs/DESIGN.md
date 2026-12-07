@@ -134,6 +134,8 @@ Build
 
 图标源文件是 `src-tauri/icons/icon.svg`，导出多尺寸 PNG 和 `icon.ico`，同时用于窗口和 exe 文件图标。窗口标题、尺寸与图标配置在 `src-tauri/tauri.conf.json`。
 
+Rust 依赖库把编译机的绝对路径写进 panic 文本，`strip` 去不掉这些字符串常量。`.cargo/config.toml` 用 `--remap-path-prefix` 在编译期把本机用户目录替换成占位符，产物里没有本机源码路径。Tauri 从 `identifier`（`com.xepope.poe2-bd-planner`）派生 PE 资源的 `CompanyName`；打包脚本随后把它原地替换成等长的 `XePoB`，不改动 `identifier`，因此 WebView 数据目录和已保存的草稿不受影响。
+
 
 
 ## 6. 技术与目录
@@ -169,11 +171,5 @@ poe2-bd-planner/
 ```
 
 类型定义在 `src/model/document.ts`。阶段列表、当前阶段的过滤和技能、装备的增删都在这个文件里完成。
-
-
-
-
-
-
 
 

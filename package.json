@@ -15,7 +15,7 @@
     "icons": "node scripts/cache-icons.mjs",
     "centre": "node scripts/cache-centre.mjs",
     "tauri": "tauri",
-    "build:exe": "tauri build"
+    "build:exe": "tauri build && node scripts/patch-company.mjs"
   },
   "dependencies": {
     "@poe2-toolkit/tree-core": "^1.2.0",
