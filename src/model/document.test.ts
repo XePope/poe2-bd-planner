@@ -323,3 +323,73 @@ describe('辅助宝石槽位替换', () => {
     expect(stageEntries(doc, stageId)?.skills[0].skill.support_skills?.[0].id).toBe('Metadata/Items/Gems/SupportGemFastForward')
   })
 })
+
+describe('升华技能串联主动石导出', () => {
+  const ascendancy = 'Metadata/Items/Gem/SkillGemAscendancyUnboundAvatar'
+  const activeA = 'Metadata/Items/Gems/SkillGemSpark'
+  const activeB = 'Metadata/Items/Gems/SkillGemFireball'
+  const supportA = 'Metadata/Items/Gems/SupportGemFastForward'
+  const supportB = 'Metadata/Items/Gems/SupportGemDeadlyCurrent'
+
+  function docWithLinkedActives() {
+    const doc = createDefaultDocument()
+    const stageId = doc.planner.stages[0].id
+    const skillId = addSkill(doc, stageId, ascendancy)!
+    addSupport(doc, skillId, activeA)
+    addSupport(doc, skillId, supportA)
+    addSupport(doc, skillId, activeB)
+    addSupport(doc, skillId, supportB)
+    patchSupport(doc, skillId, 0, { gem_level: 12 })
+    return doc
+  }
+
+  it('每个主动石派生一条独立技能组，带上全部辅助石和来源标记', () => {
+    const file = serializeBuild(docWithLinkedActives()) as { skills: Array<Record<string, unknown>> }
+    // 原技能组原样保留，另加两条派生技能组
+    expect(file.skills).toHaveLength(3)
+    expect(file.skills[0].id).toBe(ascendancy)
+    expect((file.skills[0].support_skills as Array<{ id: string }>).map((row) => row.id)).toEqual([
+      activeA, supportA, activeB, supportB,
+    ])
+
+    const derivedA = file.skills[1]
+    expect(derivedA.id).toBe(activeA)
+    expect(derivedA.gem_level).toBe(12)
+    expect(derivedA.planner_linked_from).toBe(ascendancy)
+    expect((derivedA.support_skills as Array<{ id: string }>).map((row) => row.id)).toEqual([supportA, supportB])
+
+    const derivedB = file.skills[2]
+    expect(derivedB.id).toBe(activeB)
+    expect(derivedB.planner_linked_from).toBe(ascendancy)
+    expect((derivedB.support_skills as Array<{ id: string }>).map((row) => row.id)).toEqual([supportA, supportB])
+  })
+
+  it('普通技能只有辅助石时不派生技能组', () => {
+    const doc = createDefaultDocument()
+    const stageId = doc.planner.stages[0].id
+    const skillId = addSkill(doc, stageId, 'Metadata/Items/Gems/SkillGemEarthquake')!
+    addSupport(doc, skillId, supportA)
+    const file = serializeBuild(doc) as { skills: Array<Record<string, unknown>> }
+    expect(file.skills).toHaveLength(1)
+    expect(file.skills[0].planner_linked_from).toBeUndefined()
+  })
+
+  it('导入时丢弃派生技能组，原技能组的串联关系完整保留', () => {
+    const file = serializeBuild(docWithLinkedActives())
+    const again = normalizeDocument(JSON.parse(JSON.stringify(file)) as unknown)
+    expect(again.skills).toHaveLength(1)
+    expect(again.skills[0].id).toBe(ascendancy)
+    expect(again.skills[0].support_skills?.map((row) => row.id)).toEqual([
+      activeA, supportA, activeB, supportB,
+    ])
+    expect(again.skills[0].planner_linked_from).toBeUndefined()
+  })
+
+  it('派生技能组的辅助石带 gem_level 一起写出', () => {
+    const doc = docWithLinkedActives()
+    patchSupport(doc, '0', 1, { gem_level: 9 })
+    const file = serializeBuild(doc) as { skills: Array<Record<string, unknown>> }
+    const derived = file.skills[1].support_skills as Array<Record<string, unknown>>
+    expect(derived[0].gem_level).toBe(9)
+  })
+})

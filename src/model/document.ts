@@ -41,6 +41,14 @@ export interface BuildSkill extends StageOwned {
   support_skills?: BuildSupport[]
   /** 技能宝石等级。游戏的 Build 不读这个字段。 */
   gem_level?: number
+  /** 导出时由升华技能串联的主动石派生；导入时丢弃。游戏不读这个字段。 */
+  planner_linked_from?: string
+}
+
+/** 辅助宝石 id 末段以 Support 开头。GGPK 宝石目录 1071 颗按此规则零误判。 */
+function isSupportGemId(id: string): boolean {
+  const leaf = id.split('/').pop() ?? ''
+  return /^Support/.test(leaf)
 }
 
 export interface BuildInventorySlot extends StageOwned {
@@ -434,6 +442,10 @@ function normalizeSkills(value: unknown): BuildSkill[] {
   }
   const out: BuildSkill[] = []
   for (const entry of value) {
+    // 导出时为串联主动石额外生成的技能组，原技能组已保留完整信息，导入时丢弃。
+    if (entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).planner_linked_from === 'string') {
+      continue
+    }
     const skill = skillRecord(entry)
     if (skill) {
       out.push(skill)
@@ -968,7 +980,7 @@ export function serializeBuild(doc: BuildDocument): Record<string, unknown> {
     file.passives = serializePassives(doc.passives)
   }
   if (doc.skills.length) {
-    file.skills = doc.skills.map(serializeSkill)
+    file.skills = serializeSkills(doc.skills)
   }
   if (doc.inventory_slots.length) {
     file.inventory_slots = doc.inventory_slots.map(serializeSlot)
@@ -1049,6 +1061,36 @@ function serializePassive(passive: BuildPassive): BuildPassive {
   return out
 }
 
+/**
+ * 升华技能的后继槽位可以挂主动石，但游戏不把主动石当辅助识别。
+ * 导出时原技能组原样保留，再为每个主动石追加一条技能组，带上全部辅助石；
+ * 派生组用 planner_linked_from 标记，游戏忽略该字段，本工具导入时丢弃。
+ */
+function serializeSkills(skills: BuildSkill[]): BuildSkill[] {
+  const out = skills.map(serializeSkill)
+  for (const skill of skills) {
+    const linked = (skill.support_skills ?? []).filter((row) => row.id && !isSupportGemId(row.id))
+    if (!linked.length) {
+      continue
+    }
+    const supports = (skill.support_skills ?? []).filter((row) => row.id && isSupportGemId(row.id))
+    for (const active of linked) {
+      const derived: BuildSkill = {
+        id: active.id,
+        planner_stage_id: skill.planner_stage_id,
+        level_interval: skill.level_interval,
+        gem_level: active.gem_level,
+        planner_linked_from: skill.id,
+      }
+      if (supports.length) {
+        derived.support_skills = supports.map((row) => ({ ...row }))
+      }
+      out.push(serializeSkill(derived))
+    }
+  }
+  return out
+}
+
 function serializeSkill(skill: BuildSkill): BuildSkill {
   const out: BuildSkill = { id: skill.id }
   if (skill.planner_stage_id) {
@@ -1062,6 +1104,9 @@ function serializeSkill(skill: BuildSkill): BuildSkill {
   }
   if (skill.gem_level && skill.gem_level !== 1) {
     out.gem_level = skill.gem_level
+  }
+  if (skill.planner_linked_from) {
+    out.planner_linked_from = skill.planner_linked_from
   }
   if (skill.support_skills?.length) {
     out.support_skills = skill.support_skills.map((support) => {

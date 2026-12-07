@@ -43,6 +43,8 @@ Build
 
 规划器扩展字段挂在记录上：天赋、技能和物品槽的 `planner_stage_id`（阶段归属，见下），以及技能和辅助宝石的 `gem_level`（1 级省略），游戏都不读。旧文件里的 `gem_level` 会原样读回写出，界面不再编辑或显示它；槽位上的角标是按宝石 id 从目录查到的切割等阶，写成 I、III、VIII 这样的罗马数字，没有等阶的宝石不显示角标。
 
+游戏不把升华技能后继槽位里的主动石当成辅助识别。导出时原技能组原样保留，再为其中每个主动石追加一条独立技能组，带上该技能组全部辅助宝石（复制，不拆分），并写 `planner_linked_from` 指向来源技能 id；游戏忽略这个字段，本工具重开文件时据此丢弃派生组，原技能组的串联关系完整保留。多个主动石生成多条派生组，辅助宝石的 `gem_level` 随复制写出。
+
 `inventory_slots` 的 `slot_x`、`slot_y` 是官方字段（默认 0，用于多武器组或特殊槽位）。`unique_name` 存英文 UniqueName（Words 表，如 `Kalandra's Touch`），`additional_text` 支持 markup 富文本（`<red>{...}`、`<b>{...}`、`<silver>{...}` 等）。官方标注的 meta gems（元宝石）暂不支持，技能编辑器排除。
 
 `planner` 只放没有官方落点的内容：职业 id、阶段 id、名称、说明和该阶段的 `level_interval`。
@@ -167,6 +169,7 @@ poe2-bd-planner/
 ```
 
 类型定义在 `src/model/document.ts`。阶段列表、当前阶段的过滤和技能、装备的增删都在这个文件里完成。
+
 
 
 

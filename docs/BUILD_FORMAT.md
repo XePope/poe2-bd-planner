@@ -68,7 +68,9 @@
 
 ### gem id 格式
 
-完整 Metadata 路径，不是短名。客户端 `BaseItemTypes.Id` 里存在三种目录形式：`Metadata/Items/Gem/...`（559 条）、`Metadata/Items/Gems/...`（510 条）、`Metadata/items/Gems/...`（2 条，小写 items）。游戏按原文识别，不规范化成统一形式。主动技能前缀 `SkillGem`，辅助前缀 `SupportGem`。辅助宝石的 `Two`/`Three` 后缀（如 `SupportGemMartialTempoTwo`）表示辅助宝石等级分层。
+完整 Metadata 路径，不是短名。客户端 `BaseItemTypes.Id` 里存在三种目录形式：`Metadata/Items/Gem/...`（559 条）、`Metadata/Items/Gems/...`（510 条）、`Metadata/items/Gems/...`（2 条，小写 items）。游戏按原文识别，不规范化成统一形式。主动技能前缀 `SkillGem`，辅助前缀 `SupportGem`。辅助宝石的 `Two`/`Three` 后缀（如 `SupportGemMartialTempoTwo`）表示辅助宝石等级分层。少数辅助 id 以 `Support` 开头但不含 `SupportGem`（`SupportOlrothsConviction`、`SupportEnervation`），规划器按末段 `Support` 前缀识别。
+
+**升华技能串联主动石**：游戏不识别 `support_skills` 里的主动石。规划器导出时保留原技能组，并为每个主动石追加一条技能组，带上原组全部辅助石，附 `planner_linked_from`（来源技能 id）字段。游戏忽略该字段；规划器重开文件时丢弃带此字段的记录，原始技能组不受影响。
 
 ## 4. `inventory_slots`（装备槽备注）
 
