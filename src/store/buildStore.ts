@@ -274,9 +274,12 @@ export const useBuildStore = create<BuildState>()(immer((set, get) => ({
         if (target) {
           target.doc = doc
           target.dirty = true
+          target.revision = (target.revision ?? 0) + 1
         }
+        state.registry.activeId = id
+        Object.assign(state, viewFor(doc))
+        writeRegistry(state.registry)
       })
-      get().selectBuild(id)
       return id
     }
     const id = newBuildId()

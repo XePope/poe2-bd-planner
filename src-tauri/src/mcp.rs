@@ -122,13 +122,28 @@ const TOOL_USAGE_GUIDE: &str = r#"七个域：build、info、stage、passive、s
 错误码：INVALID_ARG、BUILD_NOT_FOUND、STALE_REVISION、CONFIRM_REQUIRED、STAGE_NOT_FOUND、SKILL_NOT_FOUND、GEM_NOT_FOUND、GEM_KIND_MISMATCH、SUPPORT_LIMIT、PASSIVE_UNREACHABLE、ASCENDANCY_MISMATCH、LAST_STAGE、FILE_NOT_FOUND、INVALID_BUILD、IO_ERROR、INTERNAL。
 推荐流程：先 build.describe 了解现状；写操作先 dry_run:true 预演；确认后带 expected_revision 提交；最后 build.validate 自检。"#;
 
-const WEB_TO_BUILD_GUIDE: &str = r#"把网页攻略转换成 BD 的固定流程：
-1. 从网页提取结构化信息：职业、升华、阶段划分、天赋节点名称、技能名称、装备名称。不要直接生成 id。
-2. 调 catalog.classes、catalog.gems、catalog.nodes 用中文或繁体名反查内部 id。查不到时把候选列表返回用户选择，禁止猜测 id。
-3. build.new（confirm:true）建立文档，info.set 写名称描述，info.set_class 与 info.set_ascendancy 设职业升华。
-4. stage.add/patch 划分阶段与等级区间。
-5. 逐阶段 passive.allocate 加点（工具会从起点自动补连通路径）、skill.add 与 skill.support_add 配技能、equipment.set 填装备。
-6. build.validate 自检，把 issues 与双语对照返回用户；无误后 build.save（path 需 .build 后缀）落盘。
+const WEB_TO_BUILD_GUIDE: &str = r#"把网页攻略转换成 BD 的原则与流程。
+
+【前置原则】
+1. 先确认拿到完整正文。网页正文可能分页、懒加载，SSR 只出首屏；天赋加点和装备词条常是图片。只转化文本确实读到的内容，图片里的天赋路径无法反查为 id。
+2. 不得静默丢弃或编造。任何无法从文本反查的信息（尤其是图片天赋），必须在 description 和最终回复里明确标注「需人工补」；禁止猜一个 id 填进去，禁止把只含技能框架的文件说成完整 BD。
+
+【反查原则】
+3. 定名再查 id。攻略常用俗称、简称、繁简混用、等阶后缀（Ⅰ/Ⅱ/Ⅲ 对应 catalog 名称里的 I/II/III）。优先用网页自带的对照表归一，再做精确匹配，最后用 catalog.gems / catalog.nodes 的 query 模糊搜。简繁名两侧都要试：文档繁体名常对应 catalog 繁体列，简体查不到时用繁体再查（如「翻騰重擊」→简体「轰动猛击」、「壓倒性存在」→「压迫气场」、「邊緣」→「崩溃边缘 I」）。
+4. 简繁两组互相印证。攻略常同时给出国际服（繁）与国服（简）两张技能链接表，它们一一对应、指向同一组技能：两表都要提取，按行对齐后交叉验证；简体名查不到时用同行繁体名反查，两侧指向同一 id 才算确认。不要只取其中一组。
+5. 查不到给候选，不猜。反查失败时把候选列表连同简体/繁体名返回用户选择；同名多候选（如灰烬之捷有普通与 unique 两条）也要列出让用户选，不得默认取第一条。
+6. id 原样使用。catalog 返回的 gem id 里 Metadata/Items/Gem/ 与 Metadata/Items/Gems/ 两种目录都存在，按原文写入，不要手工规范化。升华用内部编码（从 catalog.classes 取，如 Warrior2），不写中文名。
+7. 登记顺序即优先级，必须按表格行列来。攻略的技能链接表是表格：每一行是一个技能组，列是它的辅助宝石；自上而下、自左而右就是技能石投入优先级。skill.add 必须按表格行的先后顺序调用，support_add 按同一行内列的先后顺序调用——文件里 skills 与 support_skills 的数组顺序就是 UI 呈现顺序，顺序错了等于 BD 错了，禁止按字母、按查询返回顺序或随手重排。表格若显式标了数字（如「1冲击震波」「4增幅光环」），那是额外优先级，把数字写进对应 support 的 additional_text 保留；没有数字时严格以行列位置为准。
+8. 等阶按文档选独立 gem。Ⅰ/Ⅱ/Ⅲ 不是同一颗宝石的等级，而是不同的 gem id（如疾速攻击Ⅰ/Ⅱ/Ⅲ 分别对应 MartialTempo / MartialTempoTwo / MartialTempoThree；范围扩大Ⅰ/Ⅱ 对应 MagnifiedEffect / MagnifiedEffectTwo）。文档写了罗马数字就选对应等阶的 id，没写才用最低阶；「增幅/集中」这类二选一要做出选择并在备注说明，不要凭空塞两颗。
+
+【流程】
+9. build.new（confirm:true），info.set 写名称描述并把源网页 url 写进 link，set_class 与 set_ascendancy 设职业升华。
+10. 按攻略自带的阶段划 stage.add/patch：章节（第一章、第二章…）、等级节点（22级前/后、31级后）都要转成阶段名与 level_interval；每章的过图思路、等级节点、注意事项写进 stage.notes，不要塞进 description。攻略若只有单一技能组，也要按它给出的剧情阶段拆开，而不是全部塞进一个阶段。同一章节若给出「22级前/22级后」两张表，按表的先后登记，不要混成一张。
+11. 逐阶段配技能：用各章自己的技能链接表，不拿总体表充数；总体表（简繁互证后的那一组）用于终局/异界阶段。严格按原则 7 的表格行列顺序 skill.add / support_add，按原则 8 选等阶 gem；文档表格里无法对应 gem 的行（如「普攻」）写进 stage.notes 说明需手动补，不要跳过也不编造。文本能反查到的天赋才用 passive.allocate 加点（工具从起点自动补连通路径）。
+12. 装备按等级节点写 equipment.set：武器/盾牌的更新节点（如 4级锻铸之锤、22级+1单手锤、33级徽纹塔盾、45级熔铸塔盾）与词条要求（前缀物理伤、后缀攻速、盾牌护甲值）用 additional_text 记进 Weapon1/Offhand1 等对应槽位；只有明确的传奇物品才填 unique_name。血瓶、戒指抗性、手套吸蓝等要求也写进相应槽位。同一槽位多个等级节点用不同 level_interval 分条记录。
+13. build.validate 自检，把 issues 与简繁对照返回用户；无误后 build.save（path 需 .build 后缀）落盘。
+14. 落盘后 build.open 重新打开该文件回读校验，确认阶段、技能顺序、辅助顺序、装备槽位都完整可读再交付。
+
 天赋节点对外统一使用字符串 passive_id；数字 skill id 只在内部使用。"#;
 
 fn rpc_error(id: Option<Value>, code: i64, message: &str) -> Value {

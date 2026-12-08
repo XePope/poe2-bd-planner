@@ -15,7 +15,7 @@
 | 技能 | 主动技能或精神技能，以及最多 5 个后继槽位。添加时按武器类型和等阶挑选，槽位上显示罗马等阶，名称按当前简体或繁体显示；升华主技能的后继槽位可放主技能石或辅助宝石，普通主技能只放辅助宝石；左侧技能组可上下拖拽调整顺序，右侧后继槽位之间可左右拖拽调整顺序 |
 | 装备 | 按角色装备栏点选槽位，填写传奇名称和补充文字 |
 
-不做伤害计算。界面文案是中文。天赋节点可在简体和繁体之间切换。程序启动时先显示「关于」模态窗口，列出作者 XePope、QQ群 1031411700、版本 0.1；点「关闭」后才能操作，点击遮罩不会关闭。
+不做伤害计算。界面文案是中文。天赋节点可在简体和繁体之间切换。程序启动时先显示「关于」模态窗口，列出作者 XePope、QQ群 1031411700、版本 0.1、MCP 地址，以及「复制启动指令」按钮；点「关闭」后才能操作，点击遮罩不会关闭。「复制启动指令」把一段预置文本写入剪贴板，文本含当前 MCP 地址（Web 版为端口段占位符）、以 JSON-RPC over HTTP 直接调用本地服务的说明、7 个域工具与 3 份内置提示词的获取方式、把网页攻略转成 .build 的执行要求，供用户粘贴给本机 Agent 完成协作；「要完成的事」段置于文本末尾，攻略地址留占位提示，由用户填写或随后附上。
 
 草稿写在 `localStorage` 键 `poe2-bd-planner:document`，编辑后约 400ms 保存。导出和打开的文件扩展名是 `.build`。
 
@@ -140,13 +140,13 @@ Rust 依赖库把编译机的绝对路径写进 panic 文本，`strip` 去不掉
 
 ## 6. 多文档与 MCP 服务
 
-页面可同时打开多份 BD，顶栏标签切换。`localStorage` 的 `poe2-bd-planner:registry` 保存 `{activeId, builds:[{id,doc,sourcePath,dirty,revision}]}`；旧的单草稿键 `poe2-bd-planner:document` 首次运行时迁移为首个标签。容器只是内存与草稿层，每份文档保存时各自调用 `serializeBuild()`，产出仍是标准的单份 `.build`，官方工具可直接打开。同一路径重复打开会复用已有标签，避免两个标签写同一文件。
+页面可同时打开多份 BD，顶栏标签切换。`localStorage` 的 `poe2-bd-planner:registry` 保存 `{activeId, builds:[{id,doc,sourcePath,dirty,revision}]}`；旧的单草稿键 `poe2-bd-planner:document` 首次运行时迁移为首个标签。容器只是内存与草稿层，每份文档保存时各自调用 `serializeBuild()`，产出仍是标准的单份 `.build`，官方工具可直接打开。同一路径重复打开会复用已有标签，避免两个标签写同一文件；复用时以新文件内容整体替换该标签的文档并同步界面状态与版本号，不因标签已激活而跳过同步。
 
-桌面版内嵌本机 MCP 服务：Rust 只绑 `127.0.0.1`，从端口段首开始取第一个可用端口（默认 17832–17842，可用 `MCP_PORT_START` / `MCP_PORT_END` 覆盖），端口显示在关于窗口，Web 版不启用。协议是 JSON-RPC over Streamable HTTP，提供 `tools/list`、`tools/call`、`prompts/list`、`prompts/get`。工具按域登记，固定七个：`build`、`info`、`stage`、`passive`、`skill`、`equipment`、`catalog`，域内用 `action` 选择操作；AI 不能注册新工具。
+桌面版内嵌本机 MCP 服务：Rust 只绑 `127.0.0.1`，从端口段首开始取第一个可用端口（默认 17832–17842，可用 `MCP_PORT_START` / `MCP_PORT_END` 覆盖），端口显示在关于窗口，Web 版不启用。协议是 JSON-RPC over Streamable HTTP，提供 `tools/list`、`tools/call`、`prompts/list`、`prompts/get`。工具按域登记，固定七个：`build`、`info`、`stage`、`passive`、`skill`、`equipment`、`catalog`，域内用 `action` 选择操作；AI 不能注册新工具。Agent 不必按 MCP 客户端方式配置连接，可直接用 HTTP POST 发 JSON-RPC 请求调用；关于窗口的「复制启动指令」按钮把含实际端口的完整调用说明复制到剪贴板，便于粘贴给任意本机 Agent。
 
 所有工具请求与响应走统一包装：请求含 `action`、`build_id`（缺省当前激活）、`expected_revision`（乐观锁）、`confirm`（破坏性操作）、`dry_run`（预演）、`args`；响应含 `ok`、`code`、`data`、`warnings`、`error{code,message,field,hint}`、`state{active_build_id,build_id,revision,dirty}`。错误码集中在 `src/model/guards.ts`，写操作先过 guard 再执行，与 UI 共用同一批校验规则。天赋对外只用字符串 passive id；宝石 id 必须通过 `catalog` 查询得到，不允许凭记忆生成。
 
-三份内置提示词通过 `prompts/get` 暴露：`build-format-guide`（官方字段与阶段模型）、`tool-usage-guide`（工具参数与错误码）、`web-to-build-workflow`（网页攻略转 BD 的五步流程）。工具调用经 Tauri 事件转发前端，编辑逻辑仍只存在于 `document.ts` 与 `treeEdit.ts`。文件读写由 Rust command 承担并限定 `.build` 后缀。
+三份内置提示词通过 `prompts/get` 暴露：`build-format-guide`（官方字段与阶段模型）、`tool-usage-guide`（工具参数与错误码）、`web-to-build-workflow`（网页攻略转 BD 的原则与流程）。转化提示词固化的原则：正文不全或信息在图片里时必须标注「需人工补」、不得猜 id；俗称繁简等阶后缀先用网页对照表归一再查 catalog，简繁名两侧都要试；攻略给出国际服/国服两张技能表时逐行对齐、交叉印证，只取一组不算完成；查不到或多候选时返回候选让用户选，gem id 与升华编码按 catalog 原文写入；技能登记顺序以表格行列为准——每行一个技能组、列为辅助，自上而下、自左而右即投入优先级，数组顺序就是 UI 顺序，禁止重排，表格显式数字写进 support 的 additional_text，Ⅰ/Ⅱ/Ⅲ 等阶选对应独立 gem id，二选一宝石做出选择并备注；按攻略的章节与等级节点划阶段并把过图思路写进 stage.notes，技能用各章自己的链接表、总体表用于终局，表格里无 gem 对应的行（如普攻）写进 notes 说明需手动补；武器/盾牌更新节点与词条要求按等级区间写进 equipment 槽位，只有传奇物品才填 unique_name；落盘后回读校验阶段、技能顺序、辅助顺序、装备是否完整。工具调用经 Tauri 事件转发前端，编辑逻辑仍只存在于 `document.ts` 与 `treeEdit.ts`。文件读写由 Rust command 承担并限定 `.build` 后缀。
 
 天赋树可导出 PNG：UI 在天赋页提供「导出已分配图」「导出整树图」，MCP 提供 `passive.export_image`。渲染器在 `src/model/treeImage.ts`，用 2D canvas 独立于 TreeView 的 WebGL 画布，因此后台调用也能生成；`allocated` 范围只框已分配节点与中心头像，`full` 框主树。
 
@@ -192,6 +192,7 @@ poe2-bd-planner/
 ```
 
 类型定义在 `src/model/document.ts`。阶段列表、当前阶段的过滤和技能、装备的增删都在这个文件里完成。
+
 
 
 
