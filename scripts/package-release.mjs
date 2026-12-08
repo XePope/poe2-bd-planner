@@ -4,7 +4,7 @@
  *   npm run build
  *   npm run build -- --force
  *
- * 一次新的打包会重新下载天赋树，重新从客户端抽简体、繁体、技能宝石和天赋图标，并重写静态缓存。
+ * 一次新的打包会从本机 GGPK 重建天赋树，重新从客户端抽简体、繁体、技能宝石和天赋图标，并重写静态缓存。
  * 中心立绘只补还没有的文件。加上 --force 时它也重新下载。
  * 中断后直接再运行，已完成的步骤跳过，从失败的那一步继续。
  */
@@ -17,7 +17,7 @@ const progressPath = path.join(root, '.cache', 'package-release', 'progress.json
 const userForce = process.argv.includes('--force')
 
 const steps = [
-  { id: 'tree', title: '官方天赋树', script: 'scripts/extract.mjs', args: [], redo: true },
+  { id: 'tree', title: '天赋树（本机 GGPK）', script: 'scripts/extract.mjs', args: [], redo: true },
   { id: 'locale', title: '简体和繁体', script: 'scripts/build-official-locale.mjs', args: [], redo: true },
   { id: 'gems', title: '技能宝石', script: 'scripts/build-gem-catalog.mjs', args: [], redo: true },
   { id: 'cache', title: '静态缓存', script: 'scripts/build-static-cache.mjs', args: [], redo: true },

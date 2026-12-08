@@ -10,7 +10,7 @@ npm run build
 
 这条命令按下面的顺序重做数据，然后编译出 `dist/`。每一步都会打印进度。中断后直接再运行，已完成的步骤跳过，从失败的那一步继续。进度记在 `.cache/package-release/progress.json`。
 
-一次新的打包会重新下载天赋树，重新从本机客户端抽出简体、繁体、技能宝石和天赋与宝石图标，并重写静态缓存。中心立绘只补还没有的文件。整份资源都要重新生成时：
+一次新的打包会从本机客户端重建天赋树，抽出简体、繁体、技能宝石和天赋与宝石图标，并重写静态缓存。中心立绘只补还没有的文件。整份资源都要重新生成时：
 
 ```
 npm run build -- --force
@@ -23,7 +23,7 @@ npm run build -- --force
 ## 打包顺序
 
 1. `npm run extract`
-   下载官方天赋树。
+   从本机 GGPK 重建天赋树。
 2. `npm run locale`
    从本机客户端抽出简体和繁体。没有客户端时这一步会停下来。
 3. `npm run gems`
@@ -45,10 +45,10 @@ npm run build -- --force
 
 | 用法 | 作用 |
 |---|---|
-| `npm run extract` | 下载天赋树，本地已有则跳过 |
-| `npm run extract -- --force` | 忽略本地已有文件，重新下载 |
+| `npm run extract` | 从本机 GGPK 重建天赋树，本地已有则跳过 |
+| `npm run extract -- --force` | 忽略本地已有文件，重新从 GGPK 重建 |
 
-天赋树来自 `grindinggear/poe2-skilltree-export` 的 `0.5.2`，写入 `data/passive-tree.json`，版本记在 `data/manifest.json`。换版本时改脚本里的 `treeUrl`、`treeTag`、`treeVersion`。画布坐标和连线只在这份数据里，本机客户端的表无法替代。
+天赋树完全从本机官方客户端重建，不访问 GitHub。`scripts/extract.mjs` 调用 `scripts/build-tree-from-ggpk.mjs`，从 GGPK 的 `Metadata/PassiveSkillGraph.psg` 取布局和连线，从 `PassiveSkills`、`Characters`、`Ascendancy`、`Stats` 等表取语义，产出写入 `data/passive-tree.json`，版本记在 `data/manifest.json`（`treeSource` 为 `local-ggpk`）。客户端换版本后重跑 `npm run extract -- --force` 即可同步。格式细节见 [DESIGN.md](DESIGN.md#3-天赋树)。
 
 ### `npm run locale`
 
@@ -141,6 +141,7 @@ npm run build:exe
 ## 页面怎么用这份缓存
 
 `src/data/loadGameData.ts` 在启动时读入缓存。角色列表、天赋树和中文都来自这里，不再请求 `data/*.json`。
+
 
 
 

@@ -108,6 +108,8 @@ Build
 
 升华传给库的是英文名，例如 `Martial Artist`。这个名字由 `Monk1` 在天赋树的 `ascendancies` 里查出来。
 
+天赋树由 `npm run extract` 从本机 GGPK 重建，不依赖外部仓库。`Metadata/PassiveSkillGraph.psg` 提供分组中心、节点的 orbit/orbitIndex、连线和 orbit 标记；节点坐标按 `group 中心 + orbit 半径 × (sin θ, -cos θ)` 计算，θ = 2π × orbitIndex / 槽位数。连线尾部的有符号整数编码 orbit（绝对值减一，`INT32_MAX` 表示无）。节点名称、图标、效果、flags 来自 `PassiveSkills`，职业和升华来自 `Characters`、`Ascendancy`，英文效果由 `stats` 表和 stat description 渲染。重建产出与 GGG 官方导出兼容的结构，经 `normalizeGggTree` 规范化。
+
 中心立绘和金环是本地图片。节点图标是从客户端提取的本地图片；还没有时节点是圆点。节点中文来自静态缓存里的简体或繁体表。没有译文的名称和描述保持官方英文。
 
 换阶段、职业或升华时重新取景。点节点不移动画面。
@@ -118,7 +120,7 @@ Build
 
 发布时执行 `npm run build`。它先重做下面的数据，再把页面打到 `dist/`。步骤、断点续跑和 `--force` 见 [meta.md](meta.md)：
 
-1. 官方天赋树导出写入 `data/passive-tree.json`。
+1. 本机客户端的 GGPK 重建天赋树，写入 `data/passive-tree.json`（见第 3 节）。
 2. 本机客户端抽出天赋的简体和繁体。国服和国际服用词不同，两套分开保存。
 3. 本机客户端抽出技能宝石目录，写入 `data/gems.json`。
 4. 规范化后写入 `src/generated/game-cache.json`。
@@ -192,6 +194,7 @@ poe2-bd-planner/
 ```
 
 类型定义在 `src/model/document.ts`。阶段列表、当前阶段的过滤和技能、装备的增删都在这个文件里完成。
+
 
 
 

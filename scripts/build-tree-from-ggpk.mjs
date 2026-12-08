@@ -1,0 +1,487 @@
+/**
+ * 从本机官方客户端重建天赋树，完全不依赖 GitHub 的 poe2-skilltree-export。
+ *
+ * 数据来源：
+ *   - Metadata/PassiveSkillGraph.psg —— 分组中心、节点 orbit/orbitIndex、连线、orbit 标记（布局）
+ *   - data/balance/passiveskills.datc64 —— Id/Name/图标/stats/flags（语义）
+ *   - data/balance/characters.datc64、ascendancy.datc64 —— 职业与升华
+ *   - data/balance/stats.datc64 + statdescriptions.csd —— 英文效果描述
+ *   - .cache/official-locale/schema.min.json —— dat 表结构
+ *
+ *   npm run tree:ggpk
+ *   npm run tree:ggpk -- --force
+ *
+ * 输出 data/passive-tree.json，结构与 Grinding Gear 的 data.json 兼容，
+ * 直接喂给下游 normalizeGggTree。写入先落临时文件再替换。
+ */
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { readDatFile } from '../node_modules/pathofexile-dat/dist/dat/dat-file.js'
+import { readColumn } from '../node_modules/pathofexile-dat/dist/dat/reader.js'
+import { getHeaderLength } from '../node_modules/pathofexile-dat/dist/dat/header.js'
+import { buildStatIndex, renderBlock } from '@poe2-toolkit/ggpk'
+import { openGgpkLoader } from './ggpk-bundle.mjs'
+import { GGPK_PATH } from './ggpk-path.mjs'
+
+const root = process.cwd()
+const dataDir = path.join(root, 'data')
+const cacheDir = path.join(root, '.cache', 'official-locale')
+const intlRoot = path.join(cacheDir, 'intl')
+const outFile = path.join(dataDir, 'passive-tree.json')
+
+// orbit(1-based) -> [半径, 槽位数]。GGG 的布局常量，从 .psg + 基线几何反推后固化。
+const ORBITS = {
+  1: [82, 12], 2: [164, 24], 3: [334, 24], 4: [488, 72], 5: [657, 72],
+  6: [839, 72], 7: [250, 24], 8: [1076, 72], 9: [1320, 144],
+}
+const ROOT_EDGES = 6
+const GROUP_COUNT_OFFSET = 0x11 + ROOT_EDGES * 8 // 0x41
+const GROUPS_OFFSET = GROUP_COUNT_OFFSET + 4 // 0x45
+const TWO_PI = Math.PI * 2
+
+function log(message) { console.log(message) }
+function r2(v) { return Math.round(v * 100) / 100 }
+
+function colType(column) {
+  const integer = {
+    i64: { unsigned: false, size: 8 }, u64: { unsigned: true, size: 8 },
+    i32: { unsigned: false, size: 4 }, u32: { unsigned: true, size: 4 },
+    i16: { unsigned: false, size: 2 }, u16: { unsigned: true, size: 2 },
+    i8: { unsigned: false, size: 1 }, u8: { unsigned: true, size: 1 },
+    enumrow: { unsigned: false, size: 4 },
+  }[column.type]
+  return {
+    array: column.array, interval: column.interval, integer,
+    decimal: column.type === 'f32' ? { size: 4 } : column.type === 'f64' ? { size: 8 } : undefined,
+    string: column.type === 'string' ? {} : undefined,
+    boolean: column.type === 'bool' ? {} : undefined,
+    key: column.type === 'row' || column.type === 'foreignrow' ? { foreign: column.type === 'foreignrow' } : undefined,
+  }
+}
+
+function tableSchema(schema, name) {
+  const picked = schema.tables.find((t) => t.name === name && (t.validFor & 2))
+  if (!picked) throw new Error(`schema 里没有 PoE2 的 ${name}`)
+  return picked
+}
+
+function readTable(bytes, filename, schemaTable) {
+  const dat = readDatFile(filename, bytes)
+  let offset = 0
+  const headers = []
+  for (const column of schemaTable.columns) {
+    const header = { name: column.name || '', offset, type: colType(column) }
+    headers.push(header)
+    offset += getHeaderLength(header, dat)
+  }
+  if (offset !== dat.rowLength) {
+    throw new Error(`${filename} 行宽 ${dat.rowLength}，schema 算出 ${offset}`)
+  }
+  const cols = {}
+  for (const header of headers) {
+    if (header.name) cols[header.name] = readColumn(header, dat)
+  }
+  return { cols, rows: dat.rowCount }
+}
+
+/** CSD 文本 -> stat 描述块。与 build-official-locale.mjs 中的同名函数一致。 */
+function parseCsd(text) {
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1)
+  const lines = text.split(/\r\n|\n/)
+  const blocks = []
+  let i = 0
+  while (i < lines.length) {
+    const marker = lines[i].trim()
+    const hidden = marker.match(/^no_description\s+(\S+)/)
+    if (hidden) {
+      blocks.push({ ids: [hidden[1]], hidden: true, languages: {} })
+      i += 1
+      continue
+    }
+    if (marker !== 'description') { i += 1; continue }
+    i += 1
+    const header = (lines[i] ?? '').trim().split(/\s+/)
+    const count = Number(header[0])
+    const ids = header.slice(1, 1 + count)
+    i += 1
+    const readBody = () => {
+      const lineCount = Number((lines[i] ?? '').trim())
+      i += 1
+      const body = []
+      for (let k = 0; k < lineCount; k += 1, i += 1) body.push(lines[i] ?? '')
+      return body
+    }
+    const languages = { English: readBody() }
+    while (i < lines.length && /^lang "/.test(lines[i].trim())) {
+      const lang = lines[i].trim().match(/^lang "([^"]+)"/)?.[1]
+      i += 1
+      if (lang) languages[lang] = readBody()
+    }
+    blocks.push({ ids, hidden: false, languages })
+  }
+  return blocks
+}
+
+/** 从解析后的 blocks 抽出单一语言的 CSD 文本。 */
+function syntheticCsd(blocks, language) {
+  const parts = []
+  for (const block of blocks) {
+    if (block.hidden) {
+      parts.push(`no_description ${block.ids[0]}`)
+      continue
+    }
+    const body = block.languages[language]
+    if (!body) continue
+    parts.push('description')
+    parts.push(`\t${block.ids.length} ${block.ids.join(' ')}`)
+    parts.push(`\t${body.length}`)
+    parts.push(...body)
+  }
+  return parts.join('\n')
+}
+
+function iconPath(dds) {
+  return dds ? String(dds).replace(/\.dds$/i, '.png') : ''
+}
+
+/** 解析 .psg：头部职业起点 + group 中心 + 节点 + 连线。 */
+function parsePsg(bytes) {
+  // 头部 0x11 起 6 条 root edge 是职业起点，顺序即 GGG 的 classStartIndex 组：
+  // [ranger(2,8), marauder(0,6), duelist(3,9), templar(5,11), witch(1,7), six(4,10)]
+  const ROOT_TO_CLASS_INDEX = [[2, 8], [0, 6], [3, 9], [5, 11], [1, 7], [4, 10]]
+  const rootSkills = []
+  for (let i = 0; i < ROOT_EDGES; i++) rootSkills.push(bytes.readUInt32LE(0x11 + i * 8))
+  const groupCount = bytes.readUInt32LE(GROUP_COUNT_OFFSET)
+  let pos = GROUPS_OFFSET
+  const groups = []
+  const edges = []
+  for (let g = 0; g < groupCount; g++) {
+    const x = bytes.readFloatLE(pos)
+    const y = bytes.readFloatLE(pos + 4)
+    const jewel = bytes.readUInt8(pos + 16)
+    const nodeCount = bytes.readUInt32LE(pos + 17)
+    const nodes = []
+    let p = pos + 21
+    for (let n = 0; n < nodeCount; n++) {
+      const skill = bytes.readUInt16LE(p)
+      const orbit = bytes.readUInt32LE(p + 4)
+      const orbitIndex = bytes.readUInt32LE(p + 8)
+      const edgeCount = bytes.readUInt32LE(p + 12)
+      const out = []
+      for (let e = 0; e < edgeCount; e++) {
+        const eo = p + 16 + e * 8
+        const to = bytes.readUInt32LE(eo)
+        const tail = bytes.readInt32LE(eo + 4)
+        // tail = ±(orbit+1)，符号表示方向；INT32_MAX 表示无 orbit（0-based）
+        const edgeOrbit = tail === 2147483647 ? 0 : Math.abs(tail) - 1
+        out.push(to)
+        edges.push({ from: skill, to, orbit: edgeOrbit })
+      }
+      nodes.push({ skill, orbit, orbitIndex, out })
+      p += 16 + edgeCount * 8
+    }
+    groups.push({ x, y, jewel, nodes })
+    pos = p
+  }
+  if (pos !== bytes.length) {
+    throw new Error(`.psg 解析未耗尽文件：解析到 ${pos}，文件长 ${bytes.length}`)
+  }
+  const classStartIndex = new Map()
+  rootSkills.forEach((skill, i) => classStartIndex.set(skill, ROOT_TO_CLASS_INDEX[i]))
+  return { groups, edges, groupCount, classStartIndex }
+}
+
+/** 节点世界坐标：group 中心 + orbit 半径 * (sin θ, -cos θ)，θ = 2π * orbitIndex / slots。 */
+function nodePosition(group, orbit, orbitIndex) {
+  if (!orbit) return { x: group.x, y: group.y }
+  const spec = ORBITS[orbit]
+  if (!spec) return { x: group.x, y: group.y }
+  const [radius, slots] = spec
+  const angle = TWO_PI * orbitIndex / slots
+  return { x: group.x + radius * Math.sin(angle), y: group.y - radius * Math.cos(angle) }
+}
+
+/** 由两端点与 orbit(0-based) 半径求弧心：两解取离两节点中点较远者。 */
+function arcCentre(a, b, orbit) {
+  const spec = ORBITS[orbit + 1] // edge orbit 是 0-based，ORBITS 是 1-based
+  const radius = spec?.[0] ?? 0
+  if (!radius) return null
+  const dx = b.x - a.x, dy = b.y - a.y
+  const d = Math.hypot(dx, dy)
+  if (d === 0 || d > 2 * radius) return null
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  const h = Math.sqrt(radius * radius - (d / 2) ** 2)
+  const nx = -dy / d, ny = dx / d
+  const c1 = { x: mid.x + nx * h, y: mid.y + ny * h }
+  const c2 = { x: mid.x - nx * h, y: mid.y - ny * h }
+  return (Math.hypot(c1.x - mid.x, c1.y - mid.y) >= Math.hypot(c2.x - mid.x, c2.y - mid.y)) ? c1 : c2
+}
+
+const started = Date.now()
+let loader = null
+try {
+  log('[1/5] 读取 GGPK 与本地缓存')
+  const schema = JSON.parse(await readFile(path.join(cacheDir, 'schema.min.json'), 'utf8'))
+  const englishDat = await readFile(path.join(intlRoot, 'passiveskills.datc64'))
+  const statsDat = await readFile(path.join(intlRoot, 'stats.datc64'))
+  const passiveCsd = (await readFile(path.join(intlRoot, 'passive_skill_stat_descriptions.csd'))).toString('utf16le')
+  const statCsd = (await readFile(path.join(intlRoot, 'stat_descriptions.csd'))).toString('utf16le')
+  loader = await openGgpkLoader(GGPK_PATH)
+  const graphBytes = await loader.loader.tryGetFileContents('Metadata/PassiveSkillGraph.psg')
+  const charsBytes = await loader.loader.tryGetFileContents('data/balance/characters.datc64')
+  const ascBytes = await loader.loader.tryGetFileContents('data/balance/ascendancy.datc64')
+  if (!graphBytes || !charsBytes || !ascBytes) throw new Error('GGPK 缺少天赋图或职业表')
+  loader.close()
+  loader = null
+  const asBuffer = (b) => Buffer.isBuffer(b) ? b : Buffer.from(b)
+
+  log('[2/5] 解析 .psg 布局')
+  const layout = parsePsg(asBuffer(graphBytes))
+  log(`  ${layout.groupCount} 个分组，${layout.edges.length} 条连线`)
+
+  log('[3/5] 读取语义表')
+  const passives = readTable(asBuffer(englishDat), 'passiveskills.datc64', tableSchema(schema, 'PassiveSkills'))
+  const statsTable = readTable(asBuffer(statsDat), 'stats.datc64', tableSchema(schema, 'Stats'))
+  const chars = readTable(asBuffer(charsBytes), 'characters.datc64', tableSchema(schema, 'Characters'))
+  const asc = readTable(asBuffer(ascBytes), 'ascendancy.datc64', tableSchema(schema, 'Ascendancy'))
+
+  // PassiveSkills 按 PassiveSkillGraphId 建索引（升序、跳过重复，与基线一致）
+  const byGraph = new Map()
+  const byId = new Map()
+  const statIdByRow = statsTable.cols.Id
+  for (let i = 0; i < passives.rows; i++) {
+    const graphId = Number(passives.cols.PassiveSkillGraphId?.[i] ?? 0)
+    const pid = String(passives.cols.Id?.[i] ?? '')
+    if (pid && !byId.has(pid)) byId.set(pid, i)
+    if (!graphId || byGraph.has(graphId)) continue
+    const refs = passives.cols.Stats?.[i]
+    const statIds = Array.isArray(refs)
+      ? refs.filter((row) => row != null).map((row) => String(statIdByRow[row] ?? '')).filter(Boolean)
+      : []
+    const values = []
+    for (let n = 1; n <= statIds.length; n++) {
+      values.push(Number(passives.cols[`Stat${n}Value`]?.[i] ?? 0))
+    }
+    byGraph.set(graphId, { index: i, statIds, values })
+  }
+  log(`  PassiveSkills ${passives.rows} 行，可用 graphId ${byGraph.size}`)
+
+  log('[4/5] 渲染英文效果描述')
+  const enChain = [
+    buildStatIndex(syntheticCsd(parseCsd(passiveCsd), 'English')),
+    buildStatIndex(syntheticCsd(parseCsd(statCsd), 'English')),
+  ]
+  // 按行号取 statIds/values
+  const rowAt = new Map()
+  for (const row of byGraph.values()) rowAt.set(row.index, row)
+  function statsAt(index) {
+    const row = rowAt.get(index)
+    if (!row || !row.statIds.length) return []
+    return renderBlock(enChain, row.statIds, row.values).lines
+  }
+
+  function semantic(skill) {
+    const row = byGraph.get(skill)
+    if (!row) return null
+    const c = passives.cols
+    const i = row.index
+    // CSD 模板里的 \n 是字面两字符；GGG 导出写成真实换行。
+    const stats = row.statIds.length
+      ? renderBlock(enChain, row.statIds, row.values).lines.map((line) => line.replace(/\\n/g, '\n'))
+      : []
+    return {
+      id: String(c.Id?.[i] ?? ''),
+      name: String(c.Name?.[i] ?? ''),
+      icon: iconPath(c.Icon_DDSFile?.[i]),
+      stats,
+      isKeystone: Boolean(c.IsKeystone?.[i]),
+      isNotable: Boolean(c.IsNotable?.[i]),
+      isJewelSocket: Boolean(c.IsJewelSocket?.[i]),
+      // mastery hub 是纯图标节点（IsJustIcon）且挂了 MasteryGroup；普通节点也可能有 MasteryGroup。
+      isMastery: Boolean(c.IsJustIcon?.[i]) && c.MasteryGroup?.[i] != null && c.MasteryGroup?.[i] !== -1,
+      isMultipleChoice: Boolean(c.IsMultipleChoice?.[i]),
+      isMultipleChoiceOption: Boolean(c.IsMultipleChoiceOption?.[i]),
+      isAttribute: Boolean(c.IsAttribute?.[i]),
+      isAscendancyStart: Boolean(c.IsAscendancyStartingNode?.[i]),
+      flavourText: c.FlavourText?.[i] ? String(c.FlavourText[i]) : undefined,
+      ascendancy: c.Ascendancy?.[i],
+    }
+  }
+
+  log('[5/5] 组装 data.json')
+  // group id -> 中心，skill -> group id
+  const groupCentre = new Map()
+  const groupOfSkill = new Map()
+  layout.groups.forEach((g, idx) => {
+    groupCentre.set(idx + 1, g)
+    for (const n of g.nodes) groupOfSkill.set(n.skill, idx + 1)
+  })
+  // skill -> 计算后的坐标
+  const posOfSkill = new Map()
+  for (const g of layout.groups) {
+    for (const n of g.nodes) posOfSkill.set(n.skill, nodePosition(g, n.orbit, n.orbitIndex))
+  }
+
+  // 入边
+  const inOf = new Map()
+  for (const e of layout.edges) {
+    if (!inOf.has(e.to)) inOf.set(e.to, [])
+    inOf.get(e.to).push(String(e.from))
+  }
+
+  // nodes
+  const nodes = {}
+  for (const g of layout.groups) {
+    for (const n of g.nodes) {
+      const sem = semantic(n.skill)
+      const pos = posOfSkill.get(n.skill)
+      // GGPK 里未启用的占位节点名带 [DNT-UNUSED] 前缀；GGG 导出把它们当空名。
+      const rawName = sem?.name ?? ''
+      const name = rawName.startsWith('[DNT-UNUSED]') ? '' : rawName
+      const node = {
+        id: sem?.id ?? String(n.skill),
+        skill: n.skill,
+        name,
+        icon: sem?.icon ?? '',
+        stats: sem?.stats ?? [],
+        group: groupOfSkill.get(n.skill) ?? -1,
+        orbit: n.orbit,
+        orbitIndex: n.orbitIndex,
+        x: r2(pos.x),
+        y: r2(pos.y),
+        out: n.out.map(String),
+        in: inOf.get(n.skill) ?? [],
+        edges: [],
+      }
+      if (sem && name) {
+        if (sem.isKeystone) node.isKeystone = true
+        if (sem.isNotable) node.isNotable = true
+        if (sem.isJewelSocket) node.isJewelSocket = true
+        if (sem.isMastery) node.isMastery = true
+        if (sem.isMultipleChoice) node.isMultipleChoice = true
+        if (sem.isMultipleChoiceOption) node.isMultipleChoiceOption = true
+        if (sem.isAttribute) node.isGenericAttribute = true
+        if (sem.isAscendancyStart) node.isAscendancyStart = true
+        if (sem.flavourText) node.flavourText = sem.flavourText
+        if (sem.ascendancy != null && asc.cols.Id?.[sem.ascendancy]) {
+          node.ascendancyId = String(asc.cols.Id[sem.ascendancy])
+        }
+      }
+      const classStart = layout.classStartIndex.get(n.skill)
+      if (classStart) node.classStartIndex = classStart
+      nodes[n.skill] = node
+    }
+  }
+
+  // edges：带 orbit 与弧心
+  const edges = []
+  for (const e of layout.edges) {
+    const a = posOfSkill.get(e.from), b = posOfSkill.get(e.to)
+    if (!a || !b) continue
+    const row = { from: e.from, to: e.to }
+    if (e.orbit > 0) {
+      row.orbit = e.orbit
+      const centre = arcCentre(a, b, e.orbit)
+      if (centre) {
+        row.orbitX = r2(centre.x)
+        row.orbitY = r2(centre.y)
+      }
+    }
+    edges.push(row)
+  }
+
+  // classes + ascendancies
+  const ascendanciesByChar = new Map()
+  for (let i = 0; i < asc.rows; i++) {
+    const id = String(asc.cols.Id?.[i] ?? '')
+    const ascName = String(asc.cols.Name?.[i] ?? '')
+    // GGPK 保留未启用升华的占位行（name 带 [DNT-UNUSED]），GGG 导出会剔除。
+    if (!id || ascName.includes('DNT-UNUSED')) continue
+    const charRow = asc.cols.Character?.[i]
+    if (!ascendanciesByChar.has(charRow)) ascendanciesByChar.set(charRow, [])
+    // GGPK 的 TreeRegionVector/Angle 是极坐标；GGG 导出转成笛卡尔偏移：
+    //   offsetX = -v·sin(angle°)   offsetY = v·cos(angle°)
+    const vector = Number(asc.cols.TreeRegionVector?.[i] ?? 0)
+    const angle = Number(asc.cols.TreeRegionAngle?.[i] ?? 0) * Math.PI / 180
+    ascendanciesByChar.get(charRow).push({
+      id,
+      name: ascName,
+      offsetX: r2(-vector * Math.sin(angle)),
+      offsetY: r2(vector * Math.cos(angle)),
+    })
+  }
+  const classes = []
+  for (let i = 0; i < chars.rows; i++) {
+    const name = String(chars.cols.Name?.[i] ?? '')
+    if (!name) continue
+    classes.push({
+      name,
+      base_str: Number(chars.cols.BaseStrength?.[i] ?? 0),
+      base_dex: Number(chars.cols.BaseDexterity?.[i] ?? 0),
+      base_int: Number(chars.cols.BaseIntelligence?.[i] ?? 0),
+      image: iconPath(chars.cols.PassiveTreeImage?.[i]),
+      image_offset_x: 0,
+      image_offset_y: 0,
+      ascendancies: ascendanciesByChar.get(i) ?? [],
+    })
+  }
+
+  // skillOverrides：normalizeGggTree 只消费 generic_attribute 开头的 3 项
+  const skillOverrides = {}
+  for (const pid of ['generic_attribute_dexterity', 'generic_attribute_strength', 'generic_attribute_intelligence_']) {
+    const i = byId.get(pid)
+    if (i == null) continue
+    const c = passives.cols
+    const graphId = Number(c.PassiveSkillGraphId?.[i] ?? 0)
+    if (!graphId) continue
+    skillOverrides[String(graphId)] = {
+      id: pid,
+      skill: graphId,
+      name: String(c.Name?.[i] ?? ''),
+      icon: iconPath(c.Icon_DDSFile?.[i]),
+      stats: statsAt(i),
+    }
+  }
+
+  // jewelSlots：GGPK 全表所有 IsJewelSocket 的 graphId（含不在主树里的升华/替代槽位）
+  const jewelSlots = []
+  for (let i = 0; i < passives.rows; i++) {
+    if (!passives.cols.IsJewelSocket?.[i]) continue
+    const graphId = Number(passives.cols.PassiveSkillGraphId?.[i] ?? 0)
+    if (graphId) jewelSlots.push(graphId)
+  }
+
+  // bounds
+  const allX = [...posOfSkill.values()].map((p) => p.x)
+  const allY = [...posOfSkill.values()].map((p) => p.y)
+  const result = {
+    tree: 'Default',
+    classes,
+    groups: Object.fromEntries(layout.groups.map((g, idx) => [String(idx + 1), {
+      x: r2(g.x),
+      y: r2(g.y),
+      orbits: [...new Set(g.nodes.map((n) => n.orbit))],
+      nodes: g.nodes.map((n) => String(n.skill)),
+    }])),
+    nodes,
+    edges,
+    skillOverrides,
+    jewelSlots,
+    min_x: Math.round(Math.min(...allX)),
+    min_y: Math.round(Math.min(...allY)),
+    max_x: Math.round(Math.max(...allX)),
+    max_y: Math.round(Math.max(...allY)),
+  }
+
+  await mkdir(dataDir, { recursive: true })
+  const temp = `${outFile}.tmp`
+  await writeFile(temp, JSON.stringify(result))
+  await rename(temp, outFile)
+  const info = await stat(outFile)
+  log(`  写入 ${path.relative(root, outFile)} ${(info.size / 1024 / 1024).toFixed(1)} MB`)
+  log(`  完成，${((Date.now() - started) / 1000).toFixed(1)}s`)
+} catch (error) {
+  if (loader) loader.close()
+  log(`失败：${error instanceof Error ? error.stack ?? error.message : String(error)}`)
+  process.exitCode = 1
+}
