@@ -21,13 +21,25 @@ export function Shell() {
   const toast = useBuildStore((state) => state.toast)
   const showToast = useBuildStore((state) => state.showToast)
   const clearToast = useBuildStore((state) => state.clearToast)
-  const replaceDocument = useBuildStore((state) => state.replaceDocument)
-  const resetDocument = useBuildStore((state) => state.resetDocument)
+  const registry = useBuildStore((state) => state.registry)
+  const newBuild = useBuildStore((state) => state.newBuild)
+  const openBuild = useBuildStore((state) => state.openBuild)
+  const selectBuild = useBuildStore((state) => state.selectBuild)
+  const closeBuild = useBuildStore((state) => state.closeBuild)
   const stage = useActiveStage()
   const entries = stage ? stageEntries(doc, stage.id) : undefined
   const { catalog, tree, passiveIds, language, setLanguage, locales } = useGameData()
-  const [confirmNew, setConfirmNew] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(true)
+  const [mcpPort, setMcpPort] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (!('__TAURI_INTERNALS__' in window)) return
+    let alive = true
+    void import('@tauri-apps/api/core').then(({ invoke }) => {
+      invoke<number | null>('mcp_port').then((port) => { if (alive) setMcpPort(port) }).catch(() => {})
+    })
+    return () => { alive = false }
+  }, [])
 
   const requestExport = useCallback(() => {
     downloadOfficialBuild(useBuildStore.getState().doc)
@@ -63,7 +75,7 @@ export function Shell() {
     try {
       const text = await file.text()
       const loaded = readBuildFile(text, lookupFromGame(tree, passiveIds))
-      replaceDocument(loaded)
+      openBuild(loaded, file.name)
       showToast(`已打开 ${loaded.name}`)
     } catch (error) {
       const message = error instanceof DocumentError ? error.message : '无法读取这个 .build 文件'
@@ -102,7 +114,7 @@ export function Shell() {
             打开
             <input type="file" accept=".build,application/json,.json" hidden onChange={(event) => { void onOpen(event) }} />
           </label>
-          <button type="button" className="btn" onClick={() => setConfirmNew(true)}>新建</button>
+          <button type="button" className="btn" onClick={() => { newBuild(); showToast('已新建空白 BD') }}>新建</button>
         </div>
         <div className="chrome-stage">
           <span className="chrome-kicker">角色</span>
@@ -134,6 +146,36 @@ export function Shell() {
           </select>
         </div>
       </header>
+      <div className="build-bar">
+        {registry.builds.map((entry) => (
+          <div
+            key={entry.id}
+            className={`build-chip${entry.id === registry.activeId ? ' active' : ''}`}
+          >
+            <button
+              type="button"
+              className="build-chip-name"
+              onClick={() => { if (selectBuild(entry.id)) showToast(`已切换到 ${entry.doc.name}`) }}
+              title={entry.sourcePath ?? '未保存'}
+            >
+              {entry.dirty ? '● ' : ''}{entry.doc.name}
+            </button>
+            {registry.builds.length > 1 ? (
+              <button
+                type="button"
+                className="build-chip-close"
+                aria-label={`关闭 ${entry.doc.name}`}
+                onClick={() => {
+                  if (entry.dirty && !window.confirm(`${entry.doc.name} 尚未导出，关闭后只能从草稿恢复。继续？`)) return
+                  closeBuild(entry.id)
+                }}
+              >
+                ×
+              </button>
+            ) : null}
+          </div>
+        ))}
+      </div>
       <nav className="tabs">
         {tabs.map((item) => (
           <button
@@ -164,29 +206,6 @@ export function Shell() {
       </div>
       {toast ? <div className={`toast${toast.error ? ' error' : ''}`}>{toast.message}</div> : null}
       <Modal
-        open={confirmNew}
-        title="新建 BD"
-        onClose={() => setConfirmNew(false)}
-        footer={(
-          <>
-            <button type="button" className="btn" onClick={() => setConfirmNew(false)}>取消</button>
-            <button
-              type="button"
-              className="btn btn-danger"
-              onClick={() => {
-                resetDocument()
-                setConfirmNew(false)
-                showToast('已新建空白 BD')
-              }}
-            >
-              替换当前草稿
-            </button>
-          </>
-        )}
-      >
-        浏览器里的当前草稿会被一份新的三阶段文档替换。尚未导出的内容请先导出。
-      </Modal>
-      <Modal
         open={aboutOpen}
         title="关于"
         dismissOnOverlay={false}
@@ -196,6 +215,7 @@ export function Shell() {
         <p className="about-line">作者：XePope</p>
         <p className="about-line">QQ群：1031411700</p>
         <p className="about-line">版本：0.1</p>
+        <p className="about-line">MCP 地址：{mcpPort ? `http://127.0.0.1:${mcpPort}/mcp` : '仅桌面版提供'}</p>
       </Modal>
     </>
   )

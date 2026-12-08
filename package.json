@@ -20,6 +20,7 @@
   "dependencies": {
     "@poe2-toolkit/tree-core": "^1.2.0",
     "@poe2-toolkit/tree-react": "^1.2.0",
+    "@tauri-apps/api": "^2.13.0",
     "immer": "^11.2.14",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { allocatedBoundsWithCentre, buildScene, classBounds, type TreeNode, type WorldRect } from '@poe2-toolkit/tree-core'
 import { TreeView } from '@poe2-toolkit/tree-react'
 import { useGameData } from '../../data/GameDataContext'
@@ -8,6 +8,7 @@ import { centreSpritesFor } from '../../data/centreArt'
 import { useTreeIcons } from '../../data/treeIcons'
 import { lookupFromGame, stageEntries } from '../../model/document'
 import { allocationFromPassives, countPoints, previewNode, toggleNode, type PaintMode } from '../../model/treeEdit'
+import { renderTreeImage } from '../../model/treeImage'
 import { useActiveStage, useBuildStore } from '../../store/buildStore'
 import { ClassSwitch } from '../shared/ClassSwitch'
 import { Hint, InfoBanner, LoadingMark } from '../shared/Ui'
@@ -49,7 +50,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
   const setPassive = useBuildStore((state) => state.setPassive)
   const clearPassive = useBuildStore((state) => state.clearPassive)
   const showToast = useBuildStore((state) => state.showToast)
-  const { status, tree, treeError, locale, passiveIds } = useGameData()
+  const { status, tree, treeError, locale, locales, passiveIds } = useGameData()
   const resources = useTreeIcons(tree)
   const [hover, setHover] = useState<{ skill: number; x: number; y: number } | null>(null)
   const [focus, setFocus] = useState<WorldRect | null>(null)
@@ -181,6 +182,29 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
     : null
   const queryReady = /[\u4e00-\u9fff]/.test(query.trim()) ? query.trim().length >= 1 : query.trim().length >= 2
 
+  const exportImage = useCallback((scope: 'allocated' | 'full') => {
+    if (!tree || !stage) return
+    const entries = stageEntries(doc, stage.id)?.passives ?? []
+    const result = renderTreeImage({
+      tree,
+      passiveIds: entries.map((entry) => entry.id),
+      passiveIdBySkill: passiveIds.bySkill,
+      skillByPassiveId: passiveIds.byPassiveId,
+      classId: classDef?.id,
+      locales,
+      scope,
+    })
+    if (!result) {
+      showToast('图片导出失败', true)
+      return
+    }
+    const link = document.createElement('a')
+    link.href = result.dataUrl
+    link.download = `${doc.name}-天赋-${scope === 'full' ? '全图' : '已分配'}.png`
+    link.click()
+    showToast(`已导出天赋图（${result.nodeCount} 个节点）`)
+  }, [tree, stage, doc, passiveIds, classDef, locales, showToast])
+
   const notables = tree
     ? allocation.allocatedNodes
         .map((id) => tree.nodes[id])
@@ -197,6 +221,10 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
         {startShown?.name ? ` · 起点 ${startShown.name}` : ''}
         {points ? ` · 天赋 ${points.passive} / 升华 ${points.ascendancy}` : ''}
         {` · 等级 ${stage.level_interval[1]} 大约提供 ${levelPoints} 点（不含任务点）`}
+        <span className="tree-export">
+          <button type="button" className="btn-mini" onClick={() => exportImage('allocated')}>导出已分配图</button>
+          <button type="button" className="btn-mini" onClick={() => exportImage('full')}>导出整树图</button>
+        </span>
       </InfoBanner>
       {!tree ? (
         status === 'loading' ? <LoadingMark /> : (

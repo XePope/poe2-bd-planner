@@ -42,7 +42,8 @@ export function gemTierLabel(tier: number): string {
   return ROMAN[tier] ?? String(tier)
 }
 
-function matchesQuery(gem: CatalogGem, query: string, language: CatalogLanguage): boolean {
+/** 宝石模糊匹配。UI 选择与 MCP catalog 查询共用，避免两边搜出不同结果。 */
+export function matchesQuery(gem: CatalogGem, query: string, language: CatalogLanguage): boolean {
   if (!query) {
     return true
   }

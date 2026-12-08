@@ -138,7 +138,19 @@ Rust 依赖库把编译机的绝对路径写进 panic 文本，`strip` 去不掉
 
 
 
-## 6. 技术与目录
+## 6. 多文档与 MCP 服务
+
+页面可同时打开多份 BD，顶栏标签切换。`localStorage` 的 `poe2-bd-planner:registry` 保存 `{activeId, builds:[{id,doc,sourcePath,dirty,revision}]}`；旧的单草稿键 `poe2-bd-planner:document` 首次运行时迁移为首个标签。容器只是内存与草稿层，每份文档保存时各自调用 `serializeBuild()`，产出仍是标准的单份 `.build`，官方工具可直接打开。同一路径重复打开会复用已有标签，避免两个标签写同一文件。
+
+桌面版内嵌本机 MCP 服务：Rust 只绑 `127.0.0.1`，从端口段首开始取第一个可用端口（默认 17832–17842，可用 `MCP_PORT_START` / `MCP_PORT_END` 覆盖），端口显示在关于窗口，Web 版不启用。协议是 JSON-RPC over Streamable HTTP，提供 `tools/list`、`tools/call`、`prompts/list`、`prompts/get`。工具按域登记，固定七个：`build`、`info`、`stage`、`passive`、`skill`、`equipment`、`catalog`，域内用 `action` 选择操作；AI 不能注册新工具。
+
+所有工具请求与响应走统一包装：请求含 `action`、`build_id`（缺省当前激活）、`expected_revision`（乐观锁）、`confirm`（破坏性操作）、`dry_run`（预演）、`args`；响应含 `ok`、`code`、`data`、`warnings`、`error{code,message,field,hint}`、`state{active_build_id,build_id,revision,dirty}`。错误码集中在 `src/model/guards.ts`，写操作先过 guard 再执行，与 UI 共用同一批校验规则。天赋对外只用字符串 passive id；宝石 id 必须通过 `catalog` 查询得到，不允许凭记忆生成。
+
+三份内置提示词通过 `prompts/get` 暴露：`build-format-guide`（官方字段与阶段模型）、`tool-usage-guide`（工具参数与错误码）、`web-to-build-workflow`（网页攻略转 BD 的五步流程）。工具调用经 Tauri 事件转发前端，编辑逻辑仍只存在于 `document.ts` 与 `treeEdit.ts`。文件读写由 Rust command 承担并限定 `.build` 后缀。
+
+天赋树可导出 PNG：UI 在天赋页提供「导出已分配图」「导出整树图」，MCP 提供 `passive.export_image`。渲染器在 `src/model/treeImage.ts`，用 2D canvas 独立于 TreeView 的 WebGL 画布，因此后台调用也能生成；`allocated` 范围只框已分配节点与中心头像，`full` 框主树。
+
+## 7. 技术与目录
 
 Vite、React 19、TypeScript、Zustand 和 immer。纯静态页面，运行时不请求天赋数据。
 
@@ -155,9 +167,15 @@ poe2-bd-planner/
 │   │   ├── document.ts      Build 与 planner，阶段过滤、导入导出
 │   │   ├── treeEdit.ts      天赋树数字坐标与点选
 │   │   ├── officialBuild.ts 打开和下载 .build
+│   │   ├── buildRegistry.ts 多文档容器与旧草稿迁移
+│   │   ├── guards.ts        MCP 统一校验与错误码
+│   │   ├── treeImage.ts     天赋图 2D canvas 渲染
 │   │   └── slots.ts         装备槽布局与 Inventories id
-│   ├── store/buildStore.ts
-│   ├── data/                缓存读取、中文、图标、目录
+│   ├── mcp/
+│   │   ├── toolRegistry.ts  七域 action 分发与 envelope
+│   │   └── bridge.ts        Tauri 事件桥接
+│   ├── store/buildStore.ts  多文档编辑状态
+│   ├── data/                缓存读取、中文、图标、目录、双语查询
 │   ├── components/
 │   │   ├── layout/
 │   │   ├── overview/
@@ -166,10 +184,14 @@ poe2-bd-planner/
 │   │   └── equipment/
 │   └── generated/
 │       └── game-cache.json
-├── src-tauri/                桌面 exe：Tauri 配置、Rust 入口、应用图标
+├── src-tauri/src/
+│   ├── lib.rs               Tauri 入口、MCP 服务
+│   └── mcp.rs               MCP HTTP 协议、端口段、文件 command
+├── src-tauri/                桌面 exe：Tauri 配置、应用图标
 └── ...
 ```
 
 类型定义在 `src/model/document.ts`。阶段列表、当前阶段的过滤和技能、装备的增删都在这个文件里完成。
+
 
 

@@ -136,9 +136,12 @@ npm run build:exe
 
 何时执行这条命令见工作区 [AGENTS.md](../../game/AGENTS.md#构建与迭代)：迭代时非必要不主动构建 exe。
 
+桌面版内嵌本机 MCP 服务，配置客户端时填关于窗口显示的地址。端口段默认 17832–17842，段内从段首起取第一个可用端口，多开实例各自占用不同端口；需要改段时用环境变量 `MCP_PORT_START` 与 `MCP_PORT_END` 后重启 exe。工具与提示词清单、统一包装与错误码见 [DESIGN.md](DESIGN.md#6-多文档与-mcp-服务)。
+
 ## 页面怎么用这份缓存
 
 `src/data/loadGameData.ts` 在启动时读入缓存。角色列表、天赋树和中文都来自这里，不再请求 `data/*.json`。
+
 
 
 
