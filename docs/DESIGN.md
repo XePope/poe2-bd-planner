@@ -108,9 +108,9 @@ Build
 
 升华传给库的是英文名，例如 `Martial Artist`。这个名字由 `Monk1` 在天赋树的 `ascendancies` 里查出来。
 
-天赋树由 `npm run extract` 从本机 GGPK 重建，不依赖外部仓库。`Metadata/PassiveSkillGraph.psg` 提供分组中心、节点的 orbit/orbitIndex、连线和 orbit 标记；节点坐标按 `group 中心 + orbit 半径 × (sin θ, -cos θ)` 计算，θ = 2π × orbitIndex / 槽位数。连线尾部的有符号整数编码 orbit（绝对值减一，`INT32_MAX` 表示无）。节点名称、图标、效果、flags 来自 `PassiveSkills`，职业和升华来自 `Characters`、`Ascendancy`，英文效果由 `stats` 表和 stat description 渲染。重建产出与 GGG 官方导出兼容的结构，经 `normalizeGggTree` 规范化。
+天赋树由 `npm run extract` 从本机 GGPK 重建，不依赖外部仓库。产出与 GGG 官方导出兼容的结构，经 `normalizeGggTree` 规范化。`.psg` 的二进制格式、坐标公式和 dat/CSD 语义映射见 [DATA-EXTRACTION.md](DATA-EXTRACTION.md#4-天赋树psg-格式与语义拼装)。
 
-中心立绘和金环是本地图片。节点图标是从客户端提取的本地图片；还没有时节点是圆点。节点中文来自静态缓存里的简体或繁体表。没有译文的名称和描述保持官方英文。
+中心立绘和金环由本机客户端资源重建为本地图片，资源定位与拼图方式见 [DATA-EXTRACTION.md](DATA-EXTRACTION.md#5-中文宝石图标与立绘)。节点图标是从客户端提取的本地图片；还没有时节点是圆点。专精底板图案从客户端提取到图标缓存，节点带 `activeEffectImage`，由 tree-core 生成点亮标记；屏幕和导出共用同一段绘制，点亮态与未点亮态按透明度区分。节点中文来自静态缓存里的简体或繁体表。没有译文的名称和描述保持官方英文。
 
 换阶段、职业或升华时重新取景。点节点不移动画面。
 
@@ -118,13 +118,13 @@ Build
 
 页面启动时只读 `src/generated/game-cache.json`。角色、天赋树、节点中文和宝石目录都在这份缓存里。图标从 `data/icons` 读取。
 
-发布时执行 `npm run build`。它先重做下面的数据，再把页面打到 `dist/`。步骤、断点续跑和 `--force` 见 [meta.md](meta.md)：
+发布时执行 `npm run build`。它先重做下面的数据，再把页面打到 `dist/`。命令用法与断点续跑见 [meta.md](meta.md)，脚本职责、探测方法和版本更新流程见 [DATA-EXTRACTION.md](DATA-EXTRACTION.md)：
 
 1. 本机客户端的 GGPK 重建天赋树，写入 `data/passive-tree.json`（见第 3 节）。
 2. 本机客户端抽出天赋的简体和繁体。国服和国际服用词不同，两套分开保存。
 3. 本机客户端抽出技能宝石目录，写入 `data/gems.json`。
 4. 规范化后写入 `src/generated/game-cache.json`。
-5. 天赋和宝石图标从本机客户端提取、中心立绘下载到 `data/icons`。
+5. 天赋和宝石图标、专精底板、中心立绘和金环都从本机客户端提取到 `data/icons`。
 
 技能宝石由 `npm run gems` 从本机客户端写出 `data/gems.json`。id 是 `BaseItemTypes.Id`，和 `.build` 里的 `skills[].id` 相同。简体、繁体名称分别来自国服和国际服的 `BaseItemTypes.Name`。切割分类和等阶来自 `SkillGems` 的 `CraftingTypes`、`CraftingLevel`，分类名来自 `SkillCraftingData`。图标路径是 `BaseItemTypes.ItemVisualIdentity` 指向的 `ItemVisualIdentity.DDSFile`，由 `npm run icons` 解码成 PNG。还没生成这份目录时，概览会提示宝石名称还不完整。
 
@@ -146,7 +146,11 @@ Rust 依赖库把编译机的绝对路径写进 panic 文本，`strip` 去不掉
 
 桌面版内嵌本机 MCP 服务：Rust 只绑 `127.0.0.1`，从端口段首开始取第一个可用端口（默认 17832–17842，可用 `MCP_PORT_START` / `MCP_PORT_END` 覆盖），端口显示在关于窗口，Web 版不启用。协议是 JSON-RPC over Streamable HTTP，提供 `tools/list`、`tools/call`、`prompts/list`、`prompts/get`。工具按域登记，固定七个：`build`、`info`、`stage`、`passive`、`skill`、`equipment`、`catalog`，域内用 `action` 选择操作；AI 不能注册新工具。Agent 不必按 MCP 客户端方式配置连接，可直接用 HTTP POST 发 JSON-RPC 请求调用；关于窗口的「复制启动指令」按钮把含实际端口的完整调用说明复制到剪贴板，便于粘贴给任意本机 Agent。
 
-所有工具请求与响应走统一包装：请求含 `action`、`build_id`（缺省当前激活）、`expected_revision`（乐观锁）、`confirm`（破坏性操作）、`dry_run`（预演）、`args`；响应含 `ok`、`code`、`data`、`warnings`、`error{code,message,field,hint}`、`state{active_build_id,build_id,revision,dirty}`。错误码集中在 `src/model/guards.ts`，写操作先过 guard 再执行，与 UI 共用同一批校验规则。天赋对外只用字符串 passive id；宝石 id 必须通过 `catalog` 查询得到，不允许凭记忆生成。
+所有工具请求与响应走统一包装：请求含 `action`、`build_id`（缺省当前激活）、`expected_revision`（乐观锁）、`confirm`（破坏性操作）、`dry_run`（预演）、`args`；响应含 `ok`、`code`、`data`、`warnings`、`error{code,message,field,hint}`、`state{active_build_id,build_id,revision,dirty}`。
+
+UI 与 MCP 是同一批编辑动作的两个表面，遵循 [One Action, Multiple Surfaces](One%20Action,%20Multiple%20Surfaces.md)：动作只定义一次，校验、业务逻辑与提交收口各有唯一出处，界面与服务只做参数映射。具体分层：文档变更只在 `document.ts` 与 `treeEdit.ts` 的纯函数里；前置校验只在 `guards.ts`（含升华技能后继槽位允许技能石的 `supportGemRole`）；提交收口只在 `store/buildStore.ts` 的 `commitEdit`，统一处理同步文档、标记 dirty、递增 revision 和按需落盘。UI 的 `editing` 与 MCP 的 `applyToBuild` 都走这条收口；校验失败时回调返回 false 中止提交，dirty 与 revision 都不变，避免失败操作污染乐观锁。激活文档由 DraftSaver 延时落盘，非激活文档提交时立即写 registry——这是两个表面在持久化时机上的唯一差别。
+
+天赋对外只用字符串 passive id；宝石 id 必须通过 `catalog` 查询得到，不允许凭记忆生成。
 
 三份内置提示词通过 `prompts/get` 暴露：`build-format-guide`（官方字段与阶段模型）、`tool-usage-guide`（工具参数与错误码）、`web-to-build-workflow`（网页攻略转 BD 的原则与流程）。转化提示词固化的原则：正文不全或信息在图片里时必须标注「需人工补」、不得猜 id；俗称繁简等阶后缀先用网页对照表归一再查 catalog，简繁名两侧都要试；攻略给出国际服/国服两张技能表时逐行对齐、交叉印证，只取一组不算完成；查不到或多候选时返回候选让用户选，gem id 与升华编码按 catalog 原文写入；技能登记顺序以表格行列为准——每行一个技能组、列为辅助，自上而下、自左而右即投入优先级，数组顺序就是 UI 顺序，禁止重排，表格显式数字写进 support 的 additional_text，Ⅰ/Ⅱ/Ⅲ 等阶选对应独立 gem id，二选一宝石做出选择并备注；按攻略的章节与等级节点划阶段并把过图思路写进 stage.notes，技能用各章自己的链接表、总体表用于终局，表格里无 gem 对应的行（如普攻）写进 notes 说明需手动补；武器/盾牌更新节点与词条要求按等级区间写进 equipment 槽位，只有传奇物品才填 unique_name；落盘后回读校验阶段、技能顺序、辅助顺序、装备是否完整。工具调用经 Tauri 事件转发前端，编辑逻辑仍只存在于 `document.ts` 与 `treeEdit.ts`。文件读写由 Rust command 承担并限定 `.build` 后缀。
 
@@ -194,6 +198,7 @@ poe2-bd-planner/
 ```
 
 类型定义在 `src/model/document.ts`。阶段列表、当前阶段的过滤和技能、装备的增删都在这个文件里完成。
+
 
 
 

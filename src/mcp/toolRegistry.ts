@@ -49,6 +49,7 @@ import {
   requireSlot,
   requireStage,
   requireSupportRoom,
+  supportGemRole,
   type ErrorCode,
   type ToolError,
 } from '../model/guards'
@@ -87,7 +88,7 @@ export interface ToolDeps {
   revision: (id: string | null) => number
   getSourcePath: (id: string | null) => string | null
   isDirty: (id: string | null) => boolean
-  mutate: (id: string, fn: (doc: BuildDocument) => void) => boolean
+  mutate: (id: string, fn: (doc: BuildDocument) => boolean | void) => boolean
   create: () => string
   open: (doc: BuildDocument, sourcePath: string | null) => string
   select: (id: string) => boolean
@@ -216,10 +217,14 @@ function write(
   }
   let error: ToolError | null = null
   let payload: unknown = null
+  // guard 失败时返回 false 中止提交：不写文档、不递增 revision、不标脏。
   deps.mutate(buildId, (target) => {
     const result = fn(target)
-    if (isError(result)) error = unwrap(result)
-    else payload = result
+    if (isError(result)) {
+      error = unwrap(result)
+      return false
+    }
+    payload = result
   })
   return error ? failure(deps, buildId, error) : success(deps, buildId, payload)
 }
@@ -718,7 +723,7 @@ function supportTools(
       const room = requireSupportRoom(skill)
       if (!room.ok) return room
       const gemId = str(arg(request, 'gem_id'))
-      const gem = requireGem(deps.game.catalog, gemId, 'support')
+      const gem = requireGem(deps.game.catalog, gemId, supportGemRole(skill))
       if (!gem.ok) return gem
       addSupport(doc, skillId, gemId)
       return { skill_id: skillId, gem_id: gemId, slot: (skill.support_skills?.length ?? 1) - 1 }
@@ -728,7 +733,7 @@ function supportTools(
     }
     if (action === 'replace') {
       const gemId = str(arg(request, 'gem_id'))
-      const gem = requireGem(deps.game.catalog, gemId, 'support')
+      const gem = requireGem(deps.game.catalog, gemId, supportGemRole(skill))
       if (!gem.ok) return gem
       patchSupport(doc, skillId, slot, { id: gemId })
       return { skill_id: skillId, slot, gem_id: gemId }

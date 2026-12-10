@@ -1,5 +1,6 @@
 import { useState, type DragEvent } from 'react'
 import { useGameData } from '../../data/GameDataContext'
+import { requireLastStage } from '../../model/guards'
 import { useActiveStage, useBuildStore } from '../../store/buildStore'
 import { ClassSwitch } from '../shared/ClassSwitch'
 import { Fieldset, Hint, InfoBanner, Row } from '../shared/Ui'
@@ -21,7 +22,6 @@ export function OverviewTab() {
   const duplicateStage = useBuildStore((state) => state.duplicateStage)
   const deleteStage = useBuildStore((state) => state.deleteStage)
   const moveStage = useBuildStore((state) => state.moveStage)
-  const showToast = useBuildStore((state) => state.showToast)
   const stage = useActiveStage()
   const { treeError, catalog } = useGameData()
   const [pending, setPending] = useState<Pending | null>(null)
@@ -96,10 +96,7 @@ export function OverviewTab() {
                 title="删除阶段"
                 onClick={(event) => {
                   event.stopPropagation()
-                  if (doc.planner.stages.length <= 1) {
-                    showToast('至少保留一个阶段', true)
-                    return
-                  }
+                  if (!requireLastStage(doc, item.id).ok) return
                   setPending({
                     title: '删除阶段',
                     message: `删除阶段「${item.name}」？该阶段的天赋、技能和装备会一并去掉。`,

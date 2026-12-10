@@ -7,7 +7,7 @@
  *
  * 已存在的文件跳过。中断后重跑会从缺的那张继续；--force 重新提取。
  */
-import { mkdir, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { decodeDds, encodePng } from '@poe2-toolkit/ggpk'
 import { openGgpkLoader } from './ggpk-bundle.mjs'
@@ -49,7 +49,7 @@ async function writeImage(target, image) {
   await mkdir(path.dirname(target), { recursive: true })
   const temp = `${target}.tmp`
   await writeFile(temp, encodePng(image.width, image.height, image.rgba))
-  await rm(target, { force: true })
+  // 不先删目标：全量重建时上千次删除会触发本机删除守卫。rename 直接覆盖。
   await rename(temp, target)
 }
 

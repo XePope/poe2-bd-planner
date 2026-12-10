@@ -4,33 +4,31 @@ import type { RenderResources } from '@poe2-toolkit/tree-react'
 import { localIconUrl } from './iconUrl'
 
 const VARIANTS = ['normalActive', 'notableActive', 'keystoneActive']
-const FRAME_SIZE = 160
 
-interface RingSpec {
-  key: string
-  /** 内孔直径占外框的比例，和该节点 icon / frame 的世界尺寸一致。 */
-  hole: number
-  allocated: boolean
-  ticks: number
-  socket?: boolean
-}
-
-/** 和 tree-react 的 frameKeyFor 使用同一套名字。 */
-const RINGS: RingSpec[] = [
-  { key: 'PSSkillFrame', hole: 37 / 54, allocated: false, ticks: 32 },
-  { key: 'PSSkillFrameActive', hole: 37 / 54, allocated: true, ticks: 32 },
-  { key: 'NotableFrameUnallocated', hole: 54 / 80, allocated: false, ticks: 40 },
-  { key: 'NotableFrameAllocated', hole: 54 / 80, allocated: true, ticks: 40 },
-  { key: 'KeystoneFrameUnallocated', hole: 82 / 120, allocated: false, ticks: 48 },
-  { key: 'KeystoneFrameAllocated', hole: 82 / 120, allocated: true, ticks: 48 },
-  { key: 'JewelFrameUnallocated', hole: 0.72, allocated: false, ticks: 4, socket: true },
-  { key: 'JewelFrameAllocated', hole: 0.72, allocated: true, ticks: 4, socket: true },
-  { key: 'AscendancyFrameNormalUnallocated', hole: 37 / 80, allocated: false, ticks: 36 },
-  { key: 'AscendancyFrameNormalAllocated', hole: 37 / 80, allocated: true, ticks: 36 },
-  { key: 'AscendancyFrameNotableUnallocated', hole: 54 / 100, allocated: false, ticks: 42 },
-  { key: 'AscendancyFrameNotableAllocated', hole: 54 / 100, allocated: true, ticks: 42 },
-  { key: 'AscendancyStartNode', hole: 0.55, allocated: true, ticks: 24 },
+/**
+ * 官方节点外框。名字和 tree-react 的 `frameKeyFor` 完全一致，
+ * 图来自 `data/node-frame-atlas.json`（`python scripts/build-node-frames.py` 裁好）。
+ */
+const FRAME_KEYS = [
+  'PSSkillFrame',
+  'PSSkillFrameActive',
+  'NotableFrameUnallocated',
+  'NotableFrameAllocated',
+  'KeystoneFrameUnallocated',
+  'KeystoneFrameAllocated',
+  'JewelFrameUnallocated',
+  'JewelFrameAllocated',
+  'AscendancyFrameNormalUnallocated',
+  'AscendancyFrameNormalAllocated',
+  'AscendancyFrameNotableUnallocated',
+  'AscendancyFrameNotableAllocated',
+  'AscendancyStartNode',
 ]
+
+function frameUrl(key: string): string {
+  const base = import.meta.env.BASE_URL || './'
+  return `${base}icons/official/frame/${key}.png`
+}
 
 function collectIcons(tree: TreeData): string[] {
   const paths = new Set<string>()
@@ -48,12 +46,26 @@ function collectIcons(tree: TreeData): string[] {
 }
 
 function imageFromCanvas(canvas: HTMLCanvasElement): Promise<HTMLImageElement> {
-  const image = new Image()
-  const url = canvas.toDataURL('image/png')
+  // tree-react 的 atlasTexture 只认 HTMLImageElement，所以 canvas 要转回图片。
+  // 用 toBlob + objectURL 而不是 toDataURL：编码在浏览器侧异步做，不用拼 base64 字符串。
   return new Promise((resolve, reject) => {
-    image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('圆形图标生成失败'))
-    image.src = url
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new Error('圆形图标生成失败'))
+        return
+      }
+      const url = URL.createObjectURL(blob)
+      const image = new Image()
+      image.onload = () => {
+        URL.revokeObjectURL(url)
+        resolve(image)
+      }
+      image.onerror = () => {
+        URL.revokeObjectURL(url)
+        reject(new Error('圆形图标生成失败'))
+      }
+      image.src = url
+    }, 'image/png')
   })
 }
 
@@ -84,138 +96,138 @@ function circleIcon(source: CanvasImageSource & { naturalWidth?: number; natural
   return canvas
 }
 
-function strokeRing(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number, color: string, width: number) {
-  ctx.beginPath()
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2)
-  ctx.strokeStyle = color
-  ctx.lineWidth = width
-  ctx.stroke()
-}
-
-function drawRing(spec: RingSpec): HTMLCanvasElement {
-  const canvas = document.createElement('canvas')
-  canvas.width = FRAME_SIZE
-  canvas.height = FRAME_SIZE
-  const ctx = canvas.getContext('2d')
-  if (!ctx) {
-    return canvas
-  }
-  const cx = FRAME_SIZE / 2
-  const cy = FRAME_SIZE / 2
-  const outer = FRAME_SIZE / 2 - 6
-  const inner = outer * spec.hole
-  const gold = spec.allocated ? '#f3d48a' : '#b08958'
-  const bright = spec.allocated ? '#fff1c4' : '#e6c98a'
-  const mid = (outer + inner) / 2
-
-  ctx.lineCap = 'round'
-  if (spec.socket) {
-    const inset = 8
-    const corner = 18
-    ctx.beginPath()
-    ctx.roundRect(inset, inset, FRAME_SIZE - inset * 2, FRAME_SIZE - inset * 2, corner)
-    ctx.strokeStyle = gold
-    ctx.lineWidth = spec.allocated ? 5 : 4
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.roundRect(inset + 7, inset + 7, FRAME_SIZE - (inset + 7) * 2, FRAME_SIZE - (inset + 7) * 2, corner - 4)
-    ctx.strokeStyle = bright
-    ctx.lineWidth = 1.5
-    ctx.stroke()
-  }
-
-  strokeRing(ctx, cx, cy, outer, gold, spec.allocated ? 3.5 : 2.5)
-  strokeRing(ctx, cx, cy, inner, bright, spec.allocated ? 2.2 : 1.6)
-  ctx.globalAlpha = spec.allocated ? 0.55 : 0.35
-  strokeRing(ctx, cx, cy, mid, gold, Math.max(1.5, (outer - inner) * 0.28))
-  ctx.globalAlpha = 1
-
-  ctx.strokeStyle = gold
-  ctx.lineWidth = spec.allocated ? 2 : 1.4
-  for (let index = 0; index < spec.ticks; index += 1) {
-    const angle = (index / spec.ticks) * Math.PI * 2
-    const cos = Math.cos(angle)
-    const sin = Math.sin(angle)
-    ctx.beginPath()
-    ctx.moveTo(cx + cos * (outer - 1), cy + sin * (outer - 1))
-    ctx.lineTo(cx + cos * (outer + 4), cy + sin * (outer + 4))
-    ctx.stroke()
-  }
-  return canvas
+function loadImage(url: string): Promise<HTMLImageElement> {
+  const image = new Image()
+  return new Promise((resolve, reject) => {
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error(`图片加载失败：${url}`))
+    image.src = url
+  })
 }
 
 /** 把每个官方图标裁成圆形，并套上节点外框，交给 TreeView 按帧去画。 */
+const frameImages = new Map<string, HTMLImageElement>()
+// 圆形图标存成 HTMLImageElement：tree-react 的 atlasTexture 只认这个类型。
+const iconImages = new Map<string, HTMLImageElement>()
+let warm: { tree: TreeData; promise: Promise<void>; done: boolean } | null = null
+
+async function loadFrame(key: string): Promise<void> {
+  if (frameImages.has(key)) {
+    return
+  }
+  try {
+    frameImages.set(key, await loadImage(frameUrl(key)))
+  } catch {
+    // 缺图时不留帧，TreeView 会退回矢量圆点，不至于整棵树空白。
+  }
+}
+
+async function loadIcon(path: string): Promise<void> {
+  if (iconImages.has(path)) {
+    return
+  }
+  const url = localIconUrl(path)
+  if (!url) {
+    return
+  }
+  try {
+    const image = await loadImage(url)
+    iconImages.set(path, await imageFromCanvas(circleIcon(image)))
+  } catch {
+    // 单张图标失败不影响整棵树。
+  }
+}
+
+/**
+ * 提前把天赋图的美术全部灌进内存：外框、圆形图标、专精图案、连线图集、中枢立绘。
+ *
+ * 这样切到「天赋」页时是一次性渲染完，而不是进去之后看着图标一批批长出来。
+ * 同一个 tree 只会跑一次；`useTreeIcons` 复用它，所以切换 tab 不会重新加载。
+ */
+export function preloadTreeArt(tree: TreeData): Promise<void> {
+  if (warm?.tree === tree) {
+    return warm.promise
+  }
+  const entry = { tree, promise: null as unknown as Promise<void>, done: false }
+  entry.promise = Promise.all([
+    ...FRAME_KEYS.map(loadFrame),
+    ...[...collectIcons(tree)].map(loadIcon),
+  ]).then(() => {
+    entry.done = true
+    if (warm !== entry) {
+      return
+    }
+    // 预热完成前可能已经按半成品拼过资源表，这里作废，等下一次渲染重建。
+    built = null
+  })
+  warm = entry
+  return entry.promise
+}
+
+/** 从已加载的缓存拼出 TreeView 需要的资源表。 */
+function buildResources(): RenderResources {
+  const frames: RenderResources['manifest']['frames'] = {}
+  const atlases: RenderResources['atlases'] = {}
+  for (const [key, image] of frameImages) {
+    const w = image.naturalWidth || image.width
+    const h = image.naturalHeight || image.height
+    frames[key] = { atlas: key, x: 0, y: 0, w, h }
+    atlases[key] = image
+  }
+  for (const [path, image] of iconImages) {
+    const url = localIconUrl(path)
+    if (!url) {
+      continue
+    }
+    const atlas = `${url}#circle`
+    const w = image.naturalWidth || image.width
+    const h = image.naturalHeight || image.height
+    const frame = { atlas, x: 0, y: 0, w, h }
+    atlases[atlas] = image
+    for (const variant of VARIANTS) {
+      frames[`${variant}:${path}`] = frame
+    }
+  }
+  return { manifest: { frames }, atlases }
+}
+
+/** 资源表只依赖缓存内容，缓存灌满后拼一次就够，切 tab 不必重建。 */
+let built: { tree: TreeData; resources: RenderResources } | null = null
+
+function resourcesFor(tree: TreeData): RenderResources {
+  if (built?.tree !== tree) {
+    built = { tree, resources: buildResources() }
+  }
+  return built.resources
+}
+
 export function useTreeIcons(tree: TreeData | null): RenderResources | undefined {
-  const [resources, setResources] = useState<RenderResources>()
+  const [, bump] = useState(0)
 
   useEffect(() => {
     if (!tree) {
       return
     }
     let cancelled = false
-    const frames: RenderResources['manifest']['frames'] = {}
-    const atlases: RenderResources['atlases'] = {}
-    let timer = 0
-    const publish = () => {
-      if (cancelled) {
-        return
+    void preloadTreeArt(tree).then(() => {
+      if (!cancelled) {
+        bump((value) => value + 1)
       }
-      setResources({
-        manifest: { frames: { ...frames } },
-        atlases: { ...atlases },
-      })
-    }
-    const schedule = () => {
-      if (timer) {
-        return
-      }
-      timer = window.setTimeout(() => {
-        timer = 0
-        publish()
-      }, 80)
-    }
-
-    const remember = (atlas: string, image: HTMLImageElement) => {
-      frames[atlas] = { atlas, x: 0, y: 0, w: image.naturalWidth || image.width, h: image.naturalHeight || image.height }
-      atlases[atlas] = image
-    }
-
-    void Promise.all(RINGS.map(async (spec) => {
-      const image = await imageFromCanvas(drawRing(spec))
-      if (cancelled) {
-        return
-      }
-      remember(spec.key, image)
-    })).then(() => schedule())
-
-    for (const path of collectIcons(tree)) {
-      const url = localIconUrl(path)
-      if (!url) {
-        continue
-      }
-      const image = new Image()
-      image.onload = () => {
-        void imageFromCanvas(circleIcon(image)).then((circular) => {
-          if (cancelled) {
-            return
-          }
-          const atlas = `${url}#circle`
-          remember(atlas, circular)
-          const frame = frames[atlas]
-          for (const variant of VARIANTS) {
-            frames[`${variant}:${path}`] = frame
-          }
-          schedule()
-        })
-      }
-      image.src = url
-    }
-
+    })
     return () => {
       cancelled = true
-      window.clearTimeout(timer)
     }
   }, [tree])
 
-  return resources
+  if (!tree) {
+    return undefined
+  }
+  if (built?.tree === tree) {
+    return built.resources
+  }
+  // 启动时已经预热完的话，这里同步给出资源，切到天赋页的第一帧就带图标和外框。
+  if (warm?.tree === tree && warm.done) {
+    return resourcesFor(tree)
+  }
+  return undefined
 }

@@ -230,7 +230,11 @@ try {
   const graphBytes = await loader.loader.tryGetFileContents('Metadata/PassiveSkillGraph.psg')
   const charsBytes = await loader.loader.tryGetFileContents('data/balance/characters.datc64')
   const ascBytes = await loader.loader.tryGetFileContents('data/balance/ascendancy.datc64')
-  if (!graphBytes || !charsBytes || !ascBytes) throw new Error('GGPK 缺少天赋图或职业表')
+  const masteryGroupsBytes = await loader.loader.tryGetFileContents('data/balance/passiveskillmasterygroups.datc64')
+  const masteryArtBytes = await loader.loader.tryGetFileContents('data/balance/passiveskilltreemasteryart.datc64')
+  if (!graphBytes || !charsBytes || !ascBytes || !masteryGroupsBytes || !masteryArtBytes) {
+    throw new Error('GGPK 缺少天赋图、职业表或专精美术表')
+  }
   loader.close()
   loader = null
   const asBuffer = (b) => Buffer.isBuffer(b) ? b : Buffer.from(b)
@@ -244,6 +248,21 @@ try {
   const statsTable = readTable(asBuffer(statsDat), 'stats.datc64', tableSchema(schema, 'Stats'))
   const chars = readTable(asBuffer(charsBytes), 'characters.datc64', tableSchema(schema, 'Characters'))
   const asc = readTable(asBuffer(ascBytes), 'ascendancy.datc64', tableSchema(schema, 'Ascendancy'))
+  const masteryGroups = readTable(asBuffer(masteryGroupsBytes), 'passiveskillmasterygroups.datc64', tableSchema(schema, 'PassiveSkillMasteryGroups'))
+  const masteryArt = readTable(asBuffer(masteryArtBytes), 'passiveskilltreemasteryart.datc64', tableSchema(schema, 'PassiveSkillTreeMasteryArt'))
+
+  // PassiveSkills.MasteryGroup -> PassiveSkillMasteryGroups.Art -> PassiveSkillTreeMasteryArt.ActiveEffectImage
+  const effectImageByRow = new Map()
+  for (let i = 0; i < passives.rows; i += 1) {
+    const groupRow = passives.cols.MasteryGroup?.[i]
+    if (groupRow == null || groupRow < 0 || groupRow >= masteryGroups.rows) continue
+    const artRow = masteryGroups.cols.Art?.[groupRow]
+    if (artRow == null || artRow < 0 || artRow >= masteryArt.rows) continue
+    const pattern = String(masteryArt.cols.ActiveEffectImage?.[artRow] ?? '')
+    if (!pattern) continue
+    const image = /\.(png|dds|jpe?g|webp)$/i.test(pattern) ? pattern.replace(/\.(png|dds|jpe?g|webp)$/i, '.png') : `${pattern}.png`
+    effectImageByRow.set(i, image)
+  }
 
   // PassiveSkills 按 PassiveSkillGraphId 建索引（升序、跳过重复，与基线一致）
   const byGraph = new Map()
@@ -305,6 +324,7 @@ try {
       isAscendancyStart: Boolean(c.IsAscendancyStartingNode?.[i]),
       flavourText: c.FlavourText?.[i] ? String(c.FlavourText[i]) : undefined,
       ascendancy: c.Ascendancy?.[i],
+      activeEffectImage: effectImageByRow.get(i),
     }
   }
 
@@ -357,7 +377,10 @@ try {
         if (sem.isKeystone) node.isKeystone = true
         if (sem.isNotable) node.isNotable = true
         if (sem.isJewelSocket) node.isJewelSocket = true
-        if (sem.isMastery) node.isMastery = true
+        if (sem.isMastery) {
+          node.isMastery = true
+          if (sem.activeEffectImage) node.activeEffectImage = sem.activeEffectImage
+        }
         if (sem.isMultipleChoice) node.isMultipleChoice = true
         if (sem.isMultipleChoiceOption) node.isMultipleChoiceOption = true
         if (sem.isAttribute) node.isGenericAttribute = true

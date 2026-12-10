@@ -4,8 +4,8 @@
  *   npm run build
  *   npm run build -- --force
  *
- * 一次新的打包会从本机 GGPK 重建天赋树，重新从客户端抽简体、繁体、技能宝石和天赋图标，并重写静态缓存。
- * 中心立绘只补还没有的文件。加上 --force 时它也重新下载。
+ * 一次新的打包会从本机 GGPK 重建天赋树，重新从客户端抽简体、繁体、技能宝石、天赋图标和专精底板，并重写静态缓存。
+ * 中心立绘和金环每次都从本机客户端完整重建。
  * 中断后直接再运行，已完成的步骤跳过，从失败的那一步继续。
  */
 import { spawn } from 'node:child_process'
@@ -22,6 +22,7 @@ const steps = [
   { id: 'gems', title: '技能宝石', script: 'scripts/build-gem-catalog.mjs', args: [], redo: true },
   { id: 'cache', title: '静态缓存', script: 'scripts/build-static-cache.mjs', args: [], redo: true },
   { id: 'icons', title: '天赋图标', script: 'scripts/cache-icons.mjs', args: [], redo: false },
+  { id: 'mastery', title: '专精底板图案', script: 'scripts/build-mastery-art.mjs', args: [], redo: false },
   { id: 'centre', title: '中心立绘', script: 'scripts/cache-centre.mjs', args: [], redo: false },
   { id: 'compile', title: '编译页面', script: '', args: [], redo: false },
 ]
@@ -74,7 +75,7 @@ if (!resume) {
   log('继续上次没跑完的打包。')
 }
 if (userForce) {
-  log('已加上 --force：图标会重新提取，中心立绘也会重新下载。')
+  log('已加上 --force：图标会重新提取，中心立绘也会完整重建。')
 }
 
 let failed = false

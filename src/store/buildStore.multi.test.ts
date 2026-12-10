@@ -53,6 +53,28 @@ describe('多文档 store', () => {
     expect(useBuildStore.getState().doc.name).toBe('后台改名')
   })
 
+  it('UI 编辑走 guard：校验失败不递增 revision，也不标脏', () => {
+    const first = useBuildStore.getState().registry.activeId
+    const before = useBuildStore.getState().buildRevision(first)
+    useBuildStore.getState().markSaved(first, 'D:/builds/a.build')
+
+    // 不存在的阶段：requireStage 拒绝。
+    useBuildStore.getState().patchStage('missing', { name: 'x' })
+    expect(useBuildStore.getState().buildRevision(first)).toBe(before)
+    expect(useBuildStore.getState().listBuilds().find((b) => b.id === first)?.dirty).toBe(false)
+
+    // 删到只剩一个阶段后，再删被 requireLastStage 拒绝，revision 不变。
+    let stages = useBuildStore.getState().doc.planner.stages
+    while (stages.length > 1) {
+      useBuildStore.getState().deleteStage(stages[0].id)
+      stages = useBuildStore.getState().doc.planner.stages
+    }
+    const atOne = useBuildStore.getState().buildRevision(first)
+    useBuildStore.getState().deleteStage(stages[0].id)
+    expect(useBuildStore.getState().doc.planner.stages).toHaveLength(1)
+    expect(useBuildStore.getState().buildRevision(first)).toBe(atOne)
+  })
+
   it('关闭最后一个 build 被拒绝', () => {
     const only = useBuildStore.getState().registry.activeId
     expect(useBuildStore.getState().closeBuild(only)).toBe(false)

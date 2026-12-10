@@ -60,12 +60,30 @@ export interface BuildInventorySlot extends StageOwned {
   additional_text?: string
 }
 
+/**
+ * 天赋标签贴。锚定一个天赋点，贴纸本体可拖动，指引线始终指向该点。
+ * 主要用来记录天赋点的分配顺序：序号由它在 stickers 数组里的下标决定，
+ * 在侧栏列表里拖动顺序会同步改号，text 只是可选的自定义备注。
+ * dx/dy 是贴纸中心相对节点中心的世界坐标偏移，缩放平移时贴纸随树一起动。
+ * 游戏不读这个结构；它挂在 planner.stages 上随阶段走。
+ */
+export interface PassiveSticker {
+  id: string
+  /** PassiveSkills 表的字符串 id，与 passives 记录的 id 一致。 */
+  passive_id: string
+  /** 可选的自定义备注；留空时贴纸只显示顺序号。 */
+  text: string
+  dx: number
+  dy: number
+}
+
 /** 阶段名称和说明。记录通过 planner_stage_id 归属到阶段，等级区间只用于游戏显示。 */
 export interface PlannerStage {
   id: string
   name: string
   notes: string
   level_interval: LevelInterval
+  stickers?: PassiveSticker[]
 }
 
 /**
@@ -349,12 +367,44 @@ function normalizePlannerStage(value: unknown, index: number): PlannerStage | nu
   }
   const row = value as Record<string, unknown>
   const interval = readInterval(row.level_interval) ?? [1, 100]
-  return {
+  const stage: PlannerStage = {
     id: asString(row.id).trim() || newId(),
     name: asString(row.name).trim() || `阶段 ${index + 1}`,
     notes: asString(row.notes),
     level_interval: interval,
   }
+  const stickers = normalizeStickers(row.stickers)
+  if (stickers.length) {
+    stage.stickers = stickers
+  }
+  return stage
+}
+
+function normalizeStickers(value: unknown): PassiveSticker[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  const out: PassiveSticker[] = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') {
+      continue
+    }
+    const row = entry as Record<string, unknown>
+    const passiveId = asString(row.passive_id).trim()
+    if (!passiveId) {
+      continue
+    }
+    const dx = Number(row.dx)
+    const dy = Number(row.dy)
+    out.push({
+      id: asString(row.id).trim() || newId(),
+      passive_id: passiveId,
+      text: asString(row.text),
+      dx: Number.isFinite(dx) ? dx : 160,
+      dy: Number.isFinite(dy) ? dy : -120,
+    })
+  }
+  return out
 }
 
 function clampGem(value: unknown): number {
@@ -617,6 +667,75 @@ export function clearStagePassives(doc: BuildDocument, stageId: string): void {
   replaceStagePassives(doc, stageId, [])
 }
 
+/** 贴纸的默认偏移：节点右上方，世界坐标，缩放后保持与节点的相对距离。 */
+export const STICKER_DEFAULT_OFFSET: Readonly<{ dx: number; dy: number }> = { dx: 160, dy: -120 }
+
+/** 新建贴纸，追加到列表末尾（顺序号就是列表位置）。返回贴纸 id。 */
+export function addSticker(doc: BuildDocument, stageId: string, passiveId: string): string | null {
+  const stage = plannerStage(doc, stageId)
+  if (!stage || !passiveId) {
+    return null
+  }
+  const stickers = stage.stickers ?? []
+  const sticker: PassiveSticker = {
+    id: newId(),
+    passive_id: passiveId,
+    text: '',
+    dx: STICKER_DEFAULT_OFFSET.dx,
+    dy: STICKER_DEFAULT_OFFSET.dy,
+  }
+  stickers.push(sticker)
+  stage.stickers = stickers
+  return sticker.id
+}
+
+function findSticker(doc: BuildDocument, stageId: string, stickerId: string): PassiveSticker | undefined {
+  return plannerStage(doc, stageId)?.stickers?.find((sticker) => sticker.id === stickerId)
+}
+
+export function moveSticker(doc: BuildDocument, stageId: string, stickerId: string, dx: number, dy: number): void {
+  const sticker = findSticker(doc, stageId, stickerId)
+  if (!sticker || !Number.isFinite(dx) || !Number.isFinite(dy)) {
+    return
+  }
+  sticker.dx = dx
+  sticker.dy = dy
+}
+
+export function updateStickerText(doc: BuildDocument, stageId: string, stickerId: string, text: string): void {
+  const sticker = findSticker(doc, stageId, stickerId)
+  if (sticker) {
+    sticker.text = text
+  }
+}
+
+/** 把贴纸挪到新下标。列表顺序就是编号顺序，挪动后其余贴纸自动顺延。 */
+export function reorderStickers(doc: BuildDocument, stageId: string, from: number, to: number): void {
+  const stickers = plannerStage(doc, stageId)?.stickers
+  if (!stickers) {
+    return
+  }
+  if (!Number.isInteger(from) || !Number.isInteger(to)) {
+    return
+  }
+  if (from < 0 || from >= stickers.length || to < 0 || to >= stickers.length || from === to) {
+    return
+  }
+  const [sticker] = stickers.splice(from, 1)
+  stickers.splice(to, 0, sticker)
+}
+
+export function removeSticker(doc: BuildDocument, stageId: string, stickerId: string): void {
+  const stage = plannerStage(doc, stageId)
+  if (!stage?.stickers) {
+    return
+  }
+  stage.stickers = stage.stickers.filter((sticker) => sticker.id !== stickerId)
+  if (!stage.stickers.length) {
+    delete stage.stickers
+  }
+}
+
 function assignOptional(doc: BuildDocument, key: 'author' | 'link' | 'description', value: string): void {
   const text = value.trim()
   if (text) {
@@ -702,6 +821,9 @@ export function duplicateStage(doc: BuildDocument, stageId: string): string | nu
     return null
   }
   const copy = stageRecord(`${stage.name} 副本`, [...stage.level_interval] as LevelInterval, stage.notes)
+  if (stage.stickers?.length) {
+    copy.stickers = stage.stickers.map((sticker) => ({ ...cloneRecord(sticker), id: newId() }))
+  }
   const index = doc.planner.stages.findIndex((item) => item.id === stageId)
   doc.planner.stages.splice(index + 1, 0, copy)
   const owned = (entry: StageOwnedRecord) => entry.planner_stage_id === stageId

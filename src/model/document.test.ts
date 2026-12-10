@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   addSkill,
   addStage,
+  addSticker,
   addSupport,
   createDefaultDocument,
   duplicateStage,
@@ -9,6 +10,8 @@ import {
   moveSupport,
   normalizeDocument,
   patchSupport,
+  removeSticker,
+  reorderStickers,
   serializeBuild,
   stageEntries,
 } from './document'
@@ -391,5 +394,47 @@ describe('升华技能串联主动石导出', () => {
     const file = serializeBuild(doc) as { skills: Array<Record<string, unknown>> }
     const derived = file.skills[1].support_skills as Array<Record<string, unknown>>
     expect(derived[0].gem_level).toBe(9)
+  })
+})
+
+describe('天赋标签贴排序', () => {
+  function withStickers() {
+    const doc = createDefaultDocument()
+    const stageId = doc.planner.stages[0].id
+    const ids: string[] = ['A', 'B', 'C'].map((passive) => addSticker(doc, stageId, passive) ?? '')
+    return { doc, stageId, ids }
+  }
+
+  it('新建贴纸追加到末尾，文本默认留空', () => {
+    const { doc, stageId } = withStickers()
+    const stickers = doc.planner.stages[0].stickers ?? []
+    expect(stickers.map((sticker) => sticker.passive_id)).toEqual(['A', 'B', 'C'])
+    expect(stickers.every((sticker) => sticker.text === '')).toBe(true)
+    const added = addSticker(doc, stageId, 'D')
+    expect(added).toBeTruthy()
+    expect(doc.planner.stages[0].stickers?.map((sticker) => sticker.passive_id)).toEqual(['A', 'B', 'C', 'D'])
+  })
+
+  it('前后拖动只改顺序，不动其它字段', () => {
+    const { doc, stageId, ids } = withStickers()
+    reorderStickers(doc, stageId, 0, 2)
+    const stickers = doc.planner.stages[0].stickers ?? []
+    expect(stickers.map((sticker) => sticker.passive_id)).toEqual(['B', 'C', 'A'])
+    expect(stickers.map((sticker) => sticker.id)).toEqual([ids[1], ids[2], ids[0]])
+  })
+
+  it('越界或原地拖动不动数组', () => {
+    const { doc, stageId } = withStickers()
+    reorderStickers(doc, stageId, 1, 1)
+    reorderStickers(doc, stageId, 5, 0)
+    reorderStickers(doc, stageId, 0, 9)
+    expect(doc.planner.stages[0].stickers?.map((sticker) => sticker.passive_id)).toEqual(['A', 'B', 'C'])
+  })
+
+  it('删除后剩余贴纸按新位置编号', () => {
+    const { doc, stageId, ids } = withStickers()
+    removeSticker(doc, stageId, ids[0])
+    const stickers = doc.planner.stages[0].stickers ?? []
+    expect(stickers.map((sticker) => sticker.passive_id)).toEqual(['B', 'C'])
   })
 })

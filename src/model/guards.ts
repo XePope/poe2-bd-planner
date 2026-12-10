@@ -1,6 +1,6 @@
 import { MAX_GEM_LEVEL, MAX_SUPPORTS, slotById, slotShown, type EquipmentSlot } from './slots'
 import { plannerStage, type BuildDocument, type BuildSkill, type LevelInterval } from './document'
-import type { Catalog, CatalogGem, CatalogLanguage } from '../data/catalog'
+import { isAscendancyGem, type Catalog, type CatalogGem, type CatalogLanguage } from '../data/catalog'
 
 /** 工具层统一错误码。所有域共用，保证 agent 拿到的是可判定的结构化错误。 */
 export type ErrorCode =
@@ -99,6 +99,11 @@ export function requireSupportRoom(skill: BuildSkill): Result<void> {
     return fail('SUPPORT_LIMIT', `一颗技能最多挂 ${MAX_SUPPORTS} 颗辅助宝石`, 'gem_id')
   }
   return ok(undefined)
+}
+
+/** 后继槽位允许的角色：升华主技能可以命令其他技能石，普通技能只挂辅助石。UI 与 MCP 共用。 */
+export function supportGemRole(skill: BuildSkill): 'main' | 'support' | 'any' {
+  return isAscendancyGem(skill.id) ? 'any' : 'support'
 }
 
 export function requireSlot(doc: BuildDocument, slotId: string): Result<EquipmentSlot> {

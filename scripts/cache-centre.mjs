@@ -1,219 +1,246 @@
 /**
- * 从 WeGame 游戏助手的天赋雪碧图里取出中心角色图，存到 data/icons/centre。
- * 页面按职业和升华裁切，不再在运行时跨域加载。
+ * 从本机官方客户端的 Content.ggpk 重建天赋树中心立绘和金环，存到 data/icons/centre。
+ * 职业底图取 Characters.PassiveTreeImage，升华图取 Ascendancy.PassiveTreeImage，
+ * 名称与顺序以天赋树的 classes 为准；不再从图片 CDN 下载。
  *
  *   npm run centre
  *   npm run centre -- --force
  *
- * 已经存在的文件会跳过。中断后重跑即可。
- * 助手更新后如果这张雪碧图的地址变了，改下面的 spriteUrl。
+ * 每次都完整重建，保证裁切表和资源一致。ffmpeg 只用于把解码后的 RGBA 编成 webp。
  */
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { decodeDds } from '@poe2-toolkit/ggpk'
+import { readDatFile } from '../node_modules/pathofexile-dat/dist/dat/dat-file.js'
+import { readColumn } from '../node_modules/pathofexile-dat/dist/dat/reader.js'
+import { getHeaderLength } from '../node_modules/pathofexile-dat/dist/dat/header.js'
+import { openGgpkLoader } from './ggpk-bundle.mjs'
+import { GGPK_PATH } from './ggpk-path.mjs'
 
 const root = process.cwd()
+const treeFile = path.join(root, 'data', 'passive-tree.json')
+const schemaFile = path.join(root, '.cache', 'official-locale', 'schema.min.json')
 const centreRoot = path.join(root, 'data', 'icons', 'centre')
 const manifestPath = path.join(root, 'src', 'generated', 'centre-art.json')
-const cachePath = path.join(root, 'src', 'generated', 'game-cache.json')
 const progressPath = path.join(root, '.cache', 'centre-cache-progress.json')
-const force = process.argv.includes('--force')
 
-const spriteUrl = 'https://wegame.gtimg.com/g.2002052-r.4de9d/helper/poe2/assets/sprite-C3UUEZAI.js'
-const imageRoot = 'https://wegame.gtimg.com/g.2002052-r.4de9d/helper/poe2/sprite/0.5/'
-
-/**
- * 格子顺序跟助手雪碧图一致：Class0 是基础职业，后面按升华槽位。
- * 游侠的第二格是未实装升华，追猎者在第三格，所以中间留空，不能按数组下标顺延。
- */
-const CLASSES = [
-  { name: 'Witch', file: 'background-witch.webp', slots: ['Infernalist', 'Blood Mage', 'Lich', 'Abyssal Lich'] },
-  { name: 'Ranger', file: 'background-ranger.webp', slots: ['Deadeye', null, 'Pathfinder'] },
-  { name: 'Warrior', file: 'background-warrior.webp', slots: ['Titan', 'Warbringer', 'Smith of Kitava'] },
-  { name: 'Sorceress', file: 'background-sorceress.webp', slots: ['Stormweaver', 'Chronomancer', 'Disciple of Varashta'] },
-  { name: 'Huntress', file: 'background-huntress.webp', slots: ['Amazon', 'Spirit Walker', 'Ritualist'] },
-  { name: 'Mercenary', file: 'background-mercenary.webp', slots: ['Tactician', 'Witchhunter', 'Gemling Legionnaire'] },
-  { name: 'Monk', file: 'background-monk.webp', slots: ['Martial Artist', 'Invoker', 'Acolyte of Chayula'] },
-  { name: 'Druid', file: 'background-druid.webp', slots: ['Oracle', 'Shaman'] },
-]
+const CELL = 1500
+const RING_SIZE = 2000
+const RING_STATIC = 'Art/Textures/Interface/2D/2DArt/UIImages/InGame/PassiveTree/passivetreemaincircle.dds'
+const RING_ACTIVE = 'Art/Textures/Interface/2D/2DArt/UIImages/InGame/PassiveTree/passivetreemaincircleactive2.dds'
 
 function log(message) {
   console.log(message)
 }
 
-function crop(rect) {
-  return { sx: rect.x, sy: rect.y, sw: rect.w, sh: rect.h }
-}
-
-function sheetCoords(source, filenamePrefix) {
-  const marker = `filename:"${filenamePrefix}`
-  const at = source.indexOf(marker)
-  if (at < 0) {
-    throw new Error(`雪碧图里没有 ${filenamePrefix}`)
-  }
-  const quoted = source.slice(at + 'filename:"'.length)
-  const filename = quoted.slice(0, quoted.indexOf('"'))
-  const bodyStart = source.indexOf('{', source.indexOf('coords:', at))
-  const bodyEnd = source.indexOf('}}', bodyStart)
-  if (bodyStart < 0 || bodyEnd < 0) {
-    throw new Error(`${filenamePrefix} 没有坐标`)
-  }
-  const coords = Function(`"use strict"; return (${source.slice(bodyStart, bodyEnd + 2)})`)()
-  return { filename, coords }
-}
-
-async function fileReady(file) {
-  try {
-    const info = await stat(file)
-    return info.isFile() && info.size >= 100
-  } catch {
-    return false
+function colType(column) {
+  const integer = {
+    i64: { unsigned: false, size: 8 }, u64: { unsigned: true, size: 8 },
+    i32: { unsigned: false, size: 4 }, u32: { unsigned: true, size: 4 },
+    i16: { unsigned: false, size: 2 }, u16: { unsigned: true, size: 2 },
+    i8: { unsigned: false, size: 1 }, u8: { unsigned: true, size: 1 },
+    enumrow: { unsigned: false, size: 4 },
+  }[column.type]
+  return {
+    array: column.array, interval: column.interval, integer,
+    decimal: column.type === 'f32' ? { size: 4 } : column.type === 'f64' ? { size: 8 } : undefined,
+    string: column.type === 'string' ? {} : undefined,
+    boolean: column.type === 'bool' ? {} : undefined,
+    key: column.type === 'row' || column.type === 'foreignrow' ? { foreign: column.type === 'foreignrow' } : undefined,
   }
 }
 
-async function download(remote, target) {
-  const response = await fetch(remote, { headers: { 'User-Agent': 'poe2-bd-planner' } })
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`)
+function readTable(bytes, filename, schemaTable) {
+  const dat = readDatFile(filename, bytes)
+  let offset = 0
+  const headers = []
+  for (const column of schemaTable.columns) {
+    const header = { name: column.name || '', offset, type: colType(column) }
+    headers.push(header)
+    offset += getHeaderLength(header, dat)
   }
-  const bytes = Buffer.from(await response.arrayBuffer())
-  if (bytes.length < 100) {
-    throw new Error(`只有 ${bytes.length} 字节`)
+  if (offset !== dat.rowLength) {
+    throw new Error(`${filename} 行宽 ${dat.rowLength}，schema 算出 ${offset}`)
   }
+  const cols = {}
+  for (const header of headers) {
+    if (header.name) cols[header.name] = readColumn(header, dat)
+  }
+  return { cols, rows: dat.rowCount }
+}
+
+/** PoE2 的 dat 路径大小写不固定，索引按小写查询。 */
+function ddsPath(art) {
+  if (!art) {
+    throw new Error('立绘路径为空')
+  }
+  return art.replace(/\.(png|dds|jpe?g)$/i, '.dds').toLowerCase()
+}
+
+async function decodeArt(loader, art) {
+  const source = ddsPath(art)
+  const bytes = await loader.tryGetFileContents(source)
+  if (!bytes) {
+    throw new Error(`客户端里没有 ${source}`)
+  }
+  const image = decodeDds(bytes)
+  return image
+}
+
+/** 把 RGBA 交给 ffmpeg 编码 webp；先写临时文件，成功后原子替换。 */
+async function writeWebp(rgba, width, height, target) {
   await mkdir(path.dirname(target), { recursive: true })
   const temp = `${target}.tmp`
-  await writeFile(temp, bytes)
+  const args = [
+    '-v', 'error', '-y',
+    '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-i', 'pipe:0',
+    '-f', 'webp', '-c:v', 'libwebp', '-quality', '82', temp,
+  ]
+  const result = spawnSync('ffmpeg', args, { input: Buffer.from(rgba) })
+  if (result.error || result.status !== 0) {
+    throw new Error(`webp 编码失败：${result.error?.message ?? result.stderr?.toString().trim() ?? '未知错误'}`)
+  }
   await rm(target, { force: true })
   await rename(temp, target)
-  return bytes.length
 }
 
-log('[1/3] 读取助手雪碧图坐标')
-const spriteResponse = await fetch(spriteUrl, { headers: { 'User-Agent': 'poe2-bd-planner' } })
-if (!spriteResponse.ok) {
-  throw new Error(`雪碧图脚本 HTTP ${spriteResponse.status}：${spriteUrl}`)
-}
-const sprite = await spriteResponse.text()
-log(`  已读取 ${sprite.length} 字节`)
-
-const ringSheet = sheetCoords(sprite, 'group-background.webp')
-if (!ringSheet.coords.MainCircle || !ringSheet.coords.MainCircleActive) {
-  throw new Error('中心环坐标缺失')
-}
-
-const manifest = {
-  ring: {
-    file: 'group-background.webp',
-    static: crop(ringSheet.coords.MainCircle),
-    active: crop(ringSheet.coords.MainCircleActive),
-  },
-  classes: {},
-}
-const downloads = [{
-  label: '中心环',
-  remote: imageRoot + ringSheet.filename,
-  target: path.join(centreRoot, 'group-background.webp'),
-}]
-
-for (const spec of CLASSES) {
-  const sheet = sheetCoords(sprite, spec.file)
-  const base = sheet.coords.Class0
-  if (!base) {
-    throw new Error(`${spec.name} 没有基础立绘 Class0`)
+/** 客户端里的金环是 4008x4008，先缩到雪碧图用的 2000x2000。 */
+function resize(image, size) {
+  const result = spawnSync('ffmpeg', [
+    '-v', 'error',
+    '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${image.width}x${image.height}`, '-i', 'pipe:0',
+    '-vf', `scale=${size}:${size}`,
+    '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1',
+  ], { input: Buffer.from(image.rgba), maxBuffer: 256 * 1024 * 1024 })
+  if (result.error || result.status !== 0) {
+    throw new Error(`金环缩放失败：${result.error?.message ?? result.stderr?.toString().trim() ?? '未知错误'}`)
   }
-  const ascendancies = {}
-  spec.slots.forEach((name, index) => {
-    if (!name) {
-      return
-    }
-    const rect = sheet.coords[`Class${index + 1}`]
-    if (!rect) {
-      throw new Error(`${spec.name} 的 ${name} 没有 Class${index + 1}`)
-    }
-    ascendancies[name] = crop(rect)
-  })
-  manifest.classes[spec.name] = {
-    file: spec.file,
-    base: crop(base),
-    ascendancies,
-  }
-  downloads.push({
-    label: spec.name,
-    remote: imageRoot + sheet.filename,
-    target: path.join(centreRoot, spec.file),
-  })
+  return { width: size, height: size, rgba: new Uint8Array(result.stdout) }
 }
 
-log(`[2/3] 下载立绘 ${downloads.length} 张`)
-let skipped = 0
+function compose(images, cols, rows, cell) {
+  const width = cols * cell
+  const height = rows * cell
+  const rgba = new Uint8Array(width * height * 4)
+  images.forEach((image, index) => {
+    if (image.width !== cell || image.height !== cell) {
+      throw new Error(`图片尺寸 ${image.width}x${image.height}，预期 ${cell}x${cell}`)
+    }
+    const left = (index % cols) * cell
+    const top = Math.floor(index / cols) * cell
+    for (let y = 0; y < cell; y += 1) {
+      const from = y * cell * 4
+      const to = ((top + y) * width + left) * 4
+      rgba.set(image.rgba.subarray(from, from + cell * 4), to)
+    }
+  })
+  return { width, height, rgba }
+}
+
+function cropAt(sx, sy) {
+  return { sx, sy, sw: CELL, sh: CELL }
+}
+
+const tree = JSON.parse(await readFile(treeFile, 'utf8'))
+const schema = JSON.parse(await readFile(schemaFile, 'utf8'))
+const ascTable = schema.tables.find((t) => t.name === 'Ascendancy' && (t.validFor & 2))
+if (!ascTable) {
+  throw new Error('schema 里没有 PoE2 的 Ascendancy 表，先跑 npm run locale')
+}
+
+log('[1/3] 打开本机客户端并读取升华资源表')
+log(`  ${GGPK_PATH}`)
+const opened = await openGgpkLoader(GGPK_PATH)
+let ascRows
+try {
+  const bytes = await opened.loader.getFileContents('data/balance/ascendancy.datc64')
+  ascRows = readTable(bytes, 'ascendancy.datc64', ascTable)
+} finally {
+  opened.close()
+}
+const artByAscId = new Map()
+for (let i = 0; i < ascRows.rows; i += 1) {
+  const id = ascRows.cols.Id?.[i]
+  const name = ascRows.cols.Name?.[i] ?? ''
+  if (id && !name.startsWith('[DNT-UNUSED]')) {
+    artByAscId.set(id, ascRows.cols.PassiveTreeImage?.[i])
+  }
+}
+
+const classes = tree.classes.filter((cls) => cls.ascendancies?.length)
+const manifest = { ring: {}, classes: {} }
+const jobs = []
+for (const cls of classes) {
+  const pieces = [cls.image, ...cls.ascendancies.map((asc) => artByAscId.get(asc.id))]
+  const missing = cls.ascendancies.filter((asc) => !artByAscId.get(asc.id)).map((asc) => asc.name)
+  if (missing.length) {
+    throw new Error(`升华立绘对不上天赋树：${cls.name}/${missing.join('、')}`)
+  }
+  const cols = Math.ceil(Math.sqrt(pieces.length))
+  const rows = Math.ceil(pieces.length / cols)
+  const art = { file: `background-${cls.name.toLowerCase()}.webp` }
+  pieces.forEach((source, index) => {
+    const slot = index === 0 ? art : (art.ascendancies ??= {})
+    const name = index === 0 ? 'base' : cls.ascendancies[index - 1].name
+    slot[name] = cropAt((index % cols) * CELL, Math.floor(index / cols) * CELL)
+  })
+  manifest.classes[cls.name] = art
+  jobs.push({ label: cls.name, source: pieces, target: path.join(centreRoot, art.file), cols, rows, cell: CELL })
+}
+
+const ringSheet = path.join(centreRoot, 'group-background.webp')
+manifest.ring = {
+  file: 'group-background.webp',
+  static: { sx: 0, sy: 0, sw: RING_SIZE, sh: RING_SIZE },
+  active: { sx: RING_SIZE, sy: 0, sw: RING_SIZE, sh: RING_SIZE },
+}
+jobs.push({ label: '中心环', source: [RING_STATIC, RING_ACTIVE], target: ringSheet, cols: 2, rows: 1, cell: RING_SIZE })
+
+log(`[2/3] 从客户端提取立绘与金环 ${jobs.length} 组`)
+const second = await openGgpkLoader(GGPK_PATH)
+let done = 0
 let failed = 0
 const failures = []
-for (let index = 0; index < downloads.length; index += 1) {
-  const job = downloads[index]
-  const prefix = `[${index + 1}/${downloads.length}]`
-  if (!force && await fileReady(job.target)) {
-    skipped += 1
-    log(`${prefix} 跳过 ${job.label}`)
-    continue
-  }
-  try {
-    const size = await download(job.remote, job.target)
-    log(`${prefix} ${job.label}  ${Math.round(size / 1024)} KB`)
-  } catch (error) {
-    failed += 1
-    const message = error instanceof Error ? error.message : String(error)
-    failures.push(`${job.label} ${message}`)
-    log(`${prefix} 失败 ${job.label}：${message}`)
-  }
-}
-
-let checked = 0
 try {
-  const cache = JSON.parse(await readFile(cachePath, 'utf8'))
-  const classes = cache.tree?.classes ?? []
-  const missing = []
-  for (const cls of classes) {
-    if (!cls.ascendancies?.length) {
-      continue
-    }
-    const art = manifest.classes[cls.name]
-    if (!art) {
-      missing.push(cls.name)
-      continue
-    }
-    for (const asc of cls.ascendancies) {
-      if (!art.ascendancies[asc.name]) {
-        missing.push(`${cls.name}/${asc.name}`)
+  for (const job of jobs) {
+    try {
+      const decoded = []
+      for (const source of job.source) {
+        decoded.push(await decodeArt(second.loader, source))
       }
+      const images = job.cell === RING_SIZE
+        ? decoded.map((image) => resize(image, RING_SIZE))
+        : decoded
+      const composed = compose(images, job.cols, job.rows, job.cell)
+      await writeWebp(composed.rgba, composed.width, composed.height, job.target)
+      done += 1
+    } catch (error) {
+      failed += 1
+      const message = error instanceof Error ? error.message : String(error)
+      failures.push(`${job.label} ${message}`)
+      log(`  失败 ${job.label}：${message}`)
     }
-    checked += 1
   }
-  if (missing.length) {
-    throw new Error(`立绘对不上天赋树：${missing.join('、')}`)
-  }
-  log(`  已对照静态缓存里的 ${checked} 个职业`)
-} catch (error) {
-  if (error instanceof Error && error.message.startsWith('立绘对不上')) {
-    throw error
-  }
-  log('  还没有静态缓存，跳过职业对照。先跑 npm run cache 后再跑一次本命令。')
+} finally {
+  second.close()
 }
-
 await mkdir(path.dirname(manifestPath), { recursive: true })
 await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
 await mkdir(path.dirname(progressPath), { recursive: true })
 await writeFile(progressPath, JSON.stringify({
   at: new Date().toISOString(),
-  total: downloads.length,
-  skipped,
+  source: 'local-ggpk',
+  total: jobs.length,
+  done,
   failed,
   failures,
 }, null, 2))
 
 log('')
-log(`[3/3] 完成。成功 ${downloads.length - failed}，跳过 ${skipped}，失败 ${failed}。`)
+log(`[3/3] 完成。成功 ${done}，失败 ${failed}。`)
 log('立绘目录：data/icons/centre')
 log('裁切表：src/generated/centre-art.json')
 if (failed) {
-  log('失败的会在下次重跑时再试。')
   process.exitCode = 1
 }

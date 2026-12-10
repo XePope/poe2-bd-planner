@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { allocatedBoundsWithCentre, buildScene, classBounds, type TreeNode, type WorldRect } from '@poe2-toolkit/tree-core'
 import { TreeView } from '@poe2-toolkit/tree-react'
 import { useGameData } from '../../data/GameDataContext'
@@ -8,15 +8,22 @@ import { centreSpritesFor } from '../../data/centreArt'
 import { useTreeIcons } from '../../data/treeIcons'
 import { lookupFromGame, stageEntries } from '../../model/document'
 import { allocationFromPassives, countPoints, previewNode, toggleNode, type PaintMode } from '../../model/treeEdit'
-import { renderTreeImage } from '../../model/treeImage'
+import { renderTreeImageBlob } from '../../model/treeImage'
+import { saveBlob } from '../../model/saveFile'
 import { useActiveStage, useBuildStore } from '../../store/buildStore'
 import { ClassSwitch } from '../shared/ClassSwitch'
 import { Hint, InfoBanner, LoadingMark } from '../shared/Ui'
+import { StickerLayer } from './StickerLayer'
+import { MasteryBackdrop } from './MasteryBackdrop'
+import { useViewportMirror } from './viewportMirror'
 
 function around(x: number, y: number): WorldRect {
   const pad = 900
   return { minX: x - pad, minY: y - pad, maxX: x + pad, maxY: y + pad }
 }
+
+/** 固定引用，避免 TreeView 每次渲染都重建颜色对象、连带重建整棵树。 */
+const RAIL_COLORS = { hideRails: true } as const
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -49,17 +56,24 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
   const setPaintMode = useBuildStore((state) => state.setPaintMode)
   const setPassive = useBuildStore((state) => state.setPassive)
   const clearPassive = useBuildStore((state) => state.clearPassive)
+  const addSticker = useBuildStore((state) => state.addSticker)
+  const removeSticker = useBuildStore((state) => state.removeSticker)
+  const reorderStickers = useBuildStore((state) => state.reorderStickers)
   const showToast = useBuildStore((state) => state.showToast)
   const { status, tree, treeError, locale, locales, passiveIds } = useGameData()
   const resources = useTreeIcons(tree)
   const [hover, setHover] = useState<{ skill: number; x: number; y: number } | null>(null)
   const [focus, setFocus] = useState<WorldRect | null>(null)
   const [query, setQuery] = useState('')
-  const shiftHeld = useRef(false)
+  const [draggingSticker, setDraggingSticker] = useState<string | null>(null)
+  const [dropSticker, setDropSticker] = useState<string | null>(null)
+  const hostRef = useRef<HTMLDivElement | null>(null)
+  // Ctrl+Shift 点击靠 press 时的修饰键判断，TreeView 的点击回调不带键盘信息。
+  const modifiers = useRef({ shift: false, ctrl: false })
 
   useEffect(() => {
     const remember = (event: PointerEvent) => {
-      shiftHeld.current = event.shiftKey
+      modifiers.current = { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey }
     }
     window.addEventListener('pointerdown', remember, true)
     return () => window.removeEventListener('pointerdown', remember, true)
@@ -106,16 +120,6 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tree, frameKey])
 
-  // 隐藏期间若切换了阶段/职业/升华，回到可见时只重取景一次；单纯切回保留手动平移的位置。
-  const appliedFrame = useRef<WorldRect | null>(null)
-  useEffect(() => {
-    if (!frame || !active || appliedFrame.current === frame) {
-      return
-    }
-    appliedFrame.current = frame
-    setFocus(frame)
-  }, [frame, active])
-
   const scene = useMemo(() => {
     if (!tree || !stage) {
       return null
@@ -129,6 +133,24 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
       },
     })
   }, [tree, allocation, classDef, ascendancy])
+
+  // 贴纸层的视口镜像：跟随 TreeView 的平移/缩放/取景。
+  const { viewport: mirrorViewport, applyFocus: mirrorFocus } = useViewportMirror(hostRef, scene)
+  const focusRect = useCallback((rect: WorldRect) => {
+    setFocus(rect)
+    mirrorFocus(rect)
+  }, [mirrorFocus])
+
+  // 隐藏期间若切换了阶段/职业/升华，回到可见时只重取景一次；单纯切回保留手动平移的位置。
+  const appliedFrame = useRef<WorldRect | null>(null)
+  useEffect(() => {
+    if (!frame || !active || appliedFrame.current === frame) {
+      return
+    }
+    appliedFrame.current = frame
+    setFocus(frame)
+    mirrorFocus(frame)
+  }, [frame, active, mirrorFocus])
 
   const hits = useMemo(() => {
     if (!tree) {
@@ -182,10 +204,25 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
     : null
   const queryReady = /[\u4e00-\u9fff]/.test(query.trim()) ? query.trim().length >= 1 : query.trim().length >= 2
 
-  const exportImage = useCallback((scope: 'allocated' | 'full') => {
+  /** 列表拖拽的落点：把源贴纸挪到目标贴纸的位置，序号随之重排。 */
+  const dropStickerOn = (event: DragEvent<HTMLDivElement>, targetId: string) => {
+    event.preventDefault()
+    const sourceId = event.dataTransfer.getData('text/plain') || draggingSticker
+    setDraggingSticker(null)
+    setDropSticker(null)
+    const list = stage.stickers ?? []
+    const from = list.findIndex((sticker) => sticker.id === sourceId)
+    const to = list.findIndex((sticker) => sticker.id === targetId)
+    if (from < 0 || to < 0 || from === to) {
+      return
+    }
+    reorderStickers(stage.id, from, to)
+  }
+
+  const exportImage = useCallback(async (scope: 'allocated' | 'full') => {
     if (!tree || !stage) return
     const entries = stageEntries(doc, stage.id)?.passives ?? []
-    const result = renderTreeImage({
+    const result = await renderTreeImageBlob({
       tree,
       passiveIds: entries.map((entry) => entry.id),
       passiveIdBySkill: passiveIds.bySkill,
@@ -193,17 +230,31 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
       classId: classDef?.id,
       locales,
       scope,
+      // 整树图节点太多，1600 宽时连线只有 0.15px、会被抗锯齿吃掉；给整树一档更高的分辨率，
+      // 导出图的线网密度才和屏幕上看到的一致。
+      ...(scope === 'full' ? { width: 2600, height: 1700 } : {}),
+      resources,
+      ascendancy: ascendancy || null,
+      stickers: (stage.stickers ?? []).map((sticker, index) => ({
+        passiveId: sticker.passive_id,
+        dx: sticker.dx,
+        dy: sticker.dy,
+        index: index + 1,
+        label: sticker.text,
+      })),
     })
     if (!result) {
       showToast('图片导出失败', true)
       return
     }
-    const link = document.createElement('a')
-    link.href = result.dataUrl
-    link.download = `${doc.name}-天赋-${scope === 'full' ? '全图' : '已分配'}.png`
-    link.click()
+    const outcome = await saveBlob(result.blob, `${doc.name}-天赋-${scope === 'full' ? '全图' : '已分配'}.png`, {
+      'image/png': ['.png'],
+    })
+    if (outcome === 'cancelled') {
+      return
+    }
     showToast(`已导出天赋图（${result.nodeCount} 个节点）`)
-  }, [tree, stage, doc, passiveIds, classDef, locales, showToast])
+  }, [tree, stage, doc, passiveIds, classDef, locales, resources, ascendancy, showToast])
 
   const notables = tree
     ? allocation.allocatedNodes
@@ -234,11 +285,15 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
         )
       ) : scene ? (
         <div className="tree-layout">
-          <div className="tree-host">
+          <div className="tree-host" ref={hostRef}>
+            <MasteryBackdrop scene={scene} viewport={mirrorViewport} activeAscendancy={ascendancy || undefined} />
             <TreeView
               scene={scene}
               resources={resources}
               centreSprites={centreSprites}
+              // 连线由 MasteryBackdrop 绘制（见 model/railArt），
+              // 这里靠 patch 过的 hideRails 关掉 TreeView 自带的轨道，否则会叠成双线。
+              colors={RAIL_COLORS}
               activeClassId={classDef?.id}
               activeAscendancy={ascendancy || undefined}
               wheelZoom
@@ -254,14 +309,24 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
                 setHover({ skill, x: screen.x, y: screen.y })
               }}
               onNodeClick={(skill) => {
-                if (shiftHeld.current) {
+                const mods = modifiers.current
+                const passiveId = lookup.passiveIdBySkill[skill]
+                // Ctrl+Shift：贴标签贴，不改点亮状态。
+                if (mods.ctrl && mods.shift) {
+                  if (!passiveId) {
+                    showToast('这个节点没有可用的天赋编号，贴不了标签。', true)
+                    return
+                  }
+                  addSticker(stage.id, passiveId)
+                  return
+                }
+                if (mods.shift) {
                   const node = tree.nodes[skill]
                   if (!node) {
                     return
                   }
                   const shown = presentNode(tree, classDef?.id, ascendancy, node, locale)
                   const name = shown.name || node.name || `节点 ${skill}`
-                  const passiveId = lookup.passiveIdBySkill[skill]
                   const lines = [node.name && node.name !== name ? `${name} (${node.name})` : name]
                   lines.push(`id: ${passiveId ?? '(无)'}`)
                   lines.push(`skill: ${skill}`)
@@ -285,8 +350,18 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
                   toggleNode(tree, classDef, ascendancy, allocation, skill, paintMode),
                 )
               }}
-              style={{ width: '100%', height: '100%' }}
+              style={{ width: '100%', height: '100%', background: 'transparent' }}
             />
+            {mirrorViewport && stage.stickers?.length ? (
+              <StickerLayer
+                scene={scene}
+                viewport={mirrorViewport}
+                activeAscendancy={ascendancy || undefined}
+                stageId={stage.id}
+                stickers={stage.stickers}
+                lookup={lookup}
+              />
+            ) : null}
             {hoverShown && hover ? (
               <div className="tree-tip" style={{ left: hover.x + 14, top: hover.y + 14 }}>
                 <b>{hoverShown.name || `节点 ${hoverShown.skill}`}</b>
@@ -333,7 +408,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
                   <button
                     key={node.skill}
                     type="button"
-                    onClick={() => setFocus(around(node.x, node.y))}
+                    onClick={() => focusRect(around(node.x, node.y))}
                   >
                     <span>
                       {node.name}
@@ -345,6 +420,51 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
                   </button>
                 ))}
               </div>
+              <div className="panel-title" style={{ margin: '12px -12px 8px' }}>天赋标签贴</div>
+              <Hint>按住 Ctrl+Shift 点击天赋点：添加标签贴。拖动贴纸移动位置，虚线始终指向节点；双击贴纸可加备注。</Hint>
+              {(stage.stickers ?? []).length === 0 ? <p className="empty-note">还没有贴纸。</p> : null}
+              {(stage.stickers ?? []).map((sticker, index) => {
+                const skill = lookup.skillByPassiveId[sticker.passive_id]
+                const node = skill != null ? tree.nodes[skill] : undefined
+                const shown = node ? presentNode(tree, classDef?.id, ascendancy, node, locale) : undefined
+                return (
+                  <div
+                    key={sticker.id}
+                    draggable
+                    className={`array-row sticker-row${draggingSticker === sticker.id ? ' dragging' : ''}${dropSticker === sticker.id && draggingSticker !== sticker.id ? ' drop-target' : ''}`}
+                    title="拖动调整贴纸顺序"
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData('text/plain', sticker.id)
+                      event.dataTransfer.effectAllowed = 'move'
+                      setDraggingSticker(sticker.id)
+                    }}
+                    onDragOver={(event) => {
+                      if (!draggingSticker || draggingSticker === sticker.id) {
+                        return
+                      }
+                      event.preventDefault()
+                      event.dataTransfer.dropEffect = 'move'
+                      setDropSticker(sticker.id)
+                    }}
+                    onDragLeave={() => setDropSticker((current) => (current === sticker.id ? null : current))}
+                    onDrop={(event) => dropStickerOn(event, sticker.id)}
+                    onDragEnd={() => {
+                      setDraggingSticker(null)
+                      setDropSticker(null)
+                    }}
+                  >
+                    <span className="sticker-order">{index + 1}</span>
+                    <span style={{ flex: 1 }}>
+                      {shown?.name || sticker.passive_id}
+                      {sticker.text ? <span className="sticker-note">{sticker.text}</span> : null}
+                    </span>
+                    {node ? (
+                      <button type="button" className="btn-mini" onClick={() => focusRect(around(node.x, node.y))}>定位</button>
+                    ) : null}
+                    <button type="button" className="del-btn" onClick={() => removeSticker(stage.id, sticker.id)}>删除</button>
+                  </div>
+                )
+              })}
               <div className="panel-title" style={{ margin: '12px -12px 8px' }}>已点要点 / 核心</div>
               {notables.length === 0 ? <p className="empty-note">还没有要点或核心。</p> : null}
               {notables.map((node) => (

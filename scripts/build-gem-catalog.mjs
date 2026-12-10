@@ -9,14 +9,13 @@
  * 抽出的表缓存在 .cache/gem-catalog，中断后可续跑。--force 重新抽表。
  */
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
-import { readdirSync } from 'node:fs'
 import path from 'node:path'
 import { FileLoader, SteamBundleLoader } from '../node_modules/pathofexile-dat/dist/cli/bundle-loaders.js'
 import { readDatFile } from '../node_modules/pathofexile-dat/dist/dat/dat-file.js'
 import { readColumn } from '../node_modules/pathofexile-dat/dist/dat/reader.js'
 import { getHeaderLength } from '../node_modules/pathofexile-dat/dist/dat/header.js'
 import { openGgpkLoader } from './ggpk-bundle.mjs'
-import { GGPK_PATH } from './ggpk-path.mjs'
+import { GGPK_PATH, chineseClientDir } from './ggpk-path.mjs'
 
 const root = process.cwd()
 const cacheDir = path.join(root, '.cache', 'gem-catalog')
@@ -48,15 +47,6 @@ const intlFiles = {
 
 function log(message) {
   console.log(message)
-}
-
-function chineseClientDir() {
-  const rail = 'D:/WeGameApps/rail_apps'
-  const name = readdirSync(rail).find((entry) => entry.includes('2002052'))
-  if (!name) {
-    throw new Error('没有找到国服目录 D:\\WeGameApps\\rail_apps\\*2002052*')
-  }
-  return path.join(rail, name)
 }
 
 async function fileReady(file) {

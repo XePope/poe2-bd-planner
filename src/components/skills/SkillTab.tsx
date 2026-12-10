@@ -1,8 +1,9 @@
 import { useState, type DragEvent } from 'react'
-import { gemTitle, isAscendancyGem, type Catalog, type CatalogLanguage } from '../../data/catalog'
-import { defaultGemCategory, gemTierLabel, type GemCutKind } from '../../data/gemCutting'
+import { gemTitle, type Catalog, type CatalogLanguage } from '../../data/catalog'
+import { defaultGemCategory, gemTierLabel } from '../../data/gemCutting'
 import { useGameData } from '../../data/GameDataContext'
 import { stageEntries } from '../../model/document'
+import { supportGemRole } from '../../model/guards'
 import { MAX_SUPPORTS } from '../../model/slots'
 import { useActiveStage, useBuildStore } from '../../store/buildStore'
 import { GemIcon } from '../shared/GemIcon'
@@ -34,7 +35,6 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
   const addSupport = useBuildStore((state) => state.addSupport)
   const patchSupport = useBuildStore((state) => state.patchSupport)
   const deleteSupport = useBuildStore((state) => state.deleteSupport)
-  const showToast = useBuildStore((state) => state.showToast)
   const [picking, setPicking] = useState<null | 'add' | 'replace' | 'support'>(null)
   const [supportSlot, setSupportSlot] = useState<number | null>(null)
   const [query, setQuery] = useState('')
@@ -50,8 +50,8 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
   const supports = skill?.support_skills ?? []
   const mainGem = catalog.gems.find((gem) => gem.id === skill?.id)
   const supportGems = supports.map((support) => catalog.gems.find((gem) => gem.id === support.id))
-  /** 升华主技能能命令其他技能，后继槽位因此既能放辅助石也能放主技能石。 */
-  const supportKind: GemCutKind = mainGem && isAscendancyGem(mainGem.id) ? 'any' : 'support'
+  /** 升华主技能能命令其他技能，后继槽位因此既能放辅助石也能放主技能石。规则与 MCP 共用。 */
+  const supportKind = skill ? supportGemRole(skill) : 'support'
 
   const openPick = (next: 'add' | 'replace' | 'support', slot: number | null = null) => {
     setQuery('')
@@ -78,8 +78,6 @@ export function SkillTab({ catalog }: { catalog: Catalog }) {
     } else if (picking === 'support' && selected) {
       if (supportSlot !== null) {
         patchSupport(stage.id, String(selected.index), supportSlot, { id })
-      } else if (supports.length >= MAX_SUPPORTS) {
-        showToast(`辅助宝石最多 ${MAX_SUPPORTS} 颗`, true)
       } else {
         addSupport(stage.id, String(selected.index), id)
       }

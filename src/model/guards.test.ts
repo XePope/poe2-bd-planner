@@ -11,6 +11,7 @@ import {
   requireSlot,
   requireStage,
   requireSupportRoom,
+  supportGemRole,
 } from './guards'
 
 function doc(): BuildDocument {
@@ -90,6 +91,14 @@ describe('guards', () => {
     expect(requireGemLevel(20)).toEqual({ ok: true, data: 20 })
     expect(requireGemLevel(21)).toMatchObject({ ok: false, error: { code: 'INVALID_ARG' } })
     expect(requireGemLevel(1.5)).toMatchObject({ ok: false, error: { code: 'INVALID_ARG' } })
+  })
+
+  it('supportGemRole 让升华主技能的后继槽位接受技能石', () => {
+    const value = doc()
+    value.skills = [{ id: 'Metadata/Items/Gem/SkillGemAscendancyTest' }]
+    expect(supportGemRole(value.skills[0])).toBe('any')
+    value.skills[0].id = 'Metadata/Items/Gem/Fireball'
+    expect(supportGemRole(value.skills[0])).toBe('support')
   })
 
   it('requireConfirm 要求显式 true', () => {

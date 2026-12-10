@@ -5,15 +5,20 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "postinstall": "node scripts/patch-tree-react.mjs",
     "build": "node scripts/package-release.mjs",
     "test": "vitest run",
     "preview": "vite preview",
+    "patch:tree-react": "node scripts/patch-tree-react.mjs",
+    "unpatch:tree-react": "node scripts/patch-tree-react.mjs --revert",
     "extract": "node scripts/extract.mjs",
     "locale": "node scripts/build-official-locale.mjs",
     "gems": "node scripts/build-gem-catalog.mjs",
     "cache": "node scripts/build-static-cache.mjs",
     "icons": "node scripts/cache-icons.mjs",
     "centre": "node scripts/cache-centre.mjs",
+    "mastery": "node scripts/build-mastery-art.mjs",
+    "frames": "python scripts/build-node-frames.py",
     "tauri": "tauri",
     "build:exe": "tauri build && node scripts/patch-company.mjs"
   },
@@ -39,3 +44,4 @@
     "vitest": "^4.1.10"
   }
 }
+

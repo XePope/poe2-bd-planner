@@ -1,6 +1,6 @@
 # 数据维护
 
-页面只读 `src/generated/game-cache.json`。官方树、中文、宝石目录、图标和中心立绘都在发布打包时生成，再打进页面。
+页面只读 `src/generated/game-cache.json`。官方树、中文、宝石目录、图标和中心立绘都在发布打包时生成，再打进页面。所有数据默认从本机客户端的 GGPK 提取；脚本职责、解包格式、探测工具和版本更新流程见 [DATA-EXTRACTION.md](DATA-EXTRACTION.md)。
 
 游戏更新后，在项目目录执行一次：
 
@@ -10,7 +10,7 @@ npm run build
 
 这条命令按下面的顺序重做数据，然后编译出 `dist/`。每一步都会打印进度。中断后直接再运行，已完成的步骤跳过，从失败的那一步继续。进度记在 `.cache/package-release/progress.json`。
 
-一次新的打包会从本机客户端重建天赋树，抽出简体、繁体、技能宝石和天赋与宝石图标，并重写静态缓存。中心立绘只补还没有的文件。整份资源都要重新生成时：
+一次新的打包会从本机客户端重建天赋树，抽出简体、繁体、技能宝石、天赋与宝石图标和专精底板，从同一客户端重建中心立绘和金环，并重写静态缓存。整份资源都要重新生成时：
 
 ```
 npm run build -- --force
@@ -32,9 +32,11 @@ npm run build -- --force
    把上面的文件规范化并写成静态缓存。
 5. `npm run icons`
    从本机客户端提取天赋和宝石图标到本地。没有这步时，节点是矢量圆点，宝石槽位没有图标。
-6. `npm run centre`
-   把天赋树中心的角色立绘下载到本地。没有这步时，中心只有金环。
-7. 类型检查并打包页面到 `dist/`。
+6. `npm run mastery`
+   从本机客户端提取专精底板图案。没有这步时，专精节点没有光晕。
+7. `npm run centre`
+   从本机客户端重建天赋树中心的角色立绘和金环。没有这步时，中心没有图。
+8. 类型检查并打包页面到 `dist/`。
 
 ## 命令
 
@@ -48,7 +50,7 @@ npm run build -- --force
 | `npm run extract` | 从本机 GGPK 重建天赋树，本地已有则跳过 |
 | `npm run extract -- --force` | 忽略本地已有文件，重新从 GGPK 重建 |
 
-天赋树完全从本机官方客户端重建，不访问 GitHub。`scripts/extract.mjs` 调用 `scripts/build-tree-from-ggpk.mjs`，从 GGPK 的 `Metadata/PassiveSkillGraph.psg` 取布局和连线，从 `PassiveSkills`、`Characters`、`Ascendancy`、`Stats` 等表取语义，产出写入 `data/passive-tree.json`，版本记在 `data/manifest.json`（`treeSource` 为 `local-ggpk`）。客户端换版本后重跑 `npm run extract -- --force` 即可同步。格式细节见 [DESIGN.md](DESIGN.md#3-天赋树)。
+天赋树完全从本机官方客户端重建，不访问 GitHub。`scripts/extract.mjs` 调用 `scripts/build-tree-from-ggpk.mjs`，产出写入 `data/passive-tree.json`，版本记在 `data/manifest.json`（`treeSource` 为 `local-ggpk`）。客户端换版本后重跑 `npm run extract -- --force` 即可同步。格式与语义映射见 [DATA-EXTRACTION.md](DATA-EXTRACTION.md#4-天赋树psg-格式与语义拼装)。
 
 ### `npm run locale`
 
@@ -63,17 +65,14 @@ npm run build -- --force
 
 简体名字来自国服 `data/balance/simplified chinese/passiveskills.datc64`，繁体名字来自国际服 `data/balance/traditional chinese/passiveskills.datc64`。效果描述用各自客户端里 `Simplified Chinese` 和 `Traditional Chinese` 段。两套用词不一样，不要把一套转成另一套。
 
-客户端路径写在脚本里：
-
-- 国服：`D:\WeGameApps\rail_apps` 下名称包含 `2002052` 的目录，读其中的 `Bundles2`
-- 国际服：`D:\Applications\poe2\Content.ggpk`
+客户端路径集中在 `scripts/ggpk-path.mjs` 的初始变量里：国服客户端是 WeGame 库根目录下带固定标记的目录，读其中的 `Bundles2`；国际服客户端是独立的 `Content.ggpk`。换机器或重装时只改这个文件，脚本从它导入，文档不写本机路径。
 
 产出：
 
 - `data/passive-tree.zh-Hans.json`
 - `data/passive-tree.zh-Hant.json`
 
-`scripts/ggpk-bundle.mjs` 只被这条命令用来读取国际服 `Content.ggpk`，不要单独运行。
+`scripts/ggpk-bundle.mjs` 提供 GGPK 读取器，被多条命令共用，不要单独运行。需要临时探测资源时按 [DATA-EXTRACTION.md](DATA-EXTRACTION.md#3-探测怎么从-ggpk-拿到一手资料) 的骨架写一次性脚本。
 
 ### `npm run gems`
 
@@ -112,6 +111,17 @@ npm run build -- --force
 
 图标来自本机国际服客户端 `Content.ggpk` 里的 DDS 文件：天赋是 `Art/2DArt/...`，宝石是 `Art/2DItems/Gems/...`。解码成 PNG 存到 `data/icons`，页面只读这份本地目录。中断后重跑会从缺的那张继续。客户端路径在 `scripts/ggpk-path.mjs`。图标是 PNG，中心立绘是 `data/icons/centre` 下的 webp，两条管线各自只写自己的目录：图标脚本的旧 webp 清理只作用于 `data/icons/Art`，不碰 `centre`。
 
+### `npm run mastery`
+
+脚本：`scripts/build-mastery-art.mjs`
+
+| 用法 | 作用 |
+|---|---|
+| `npm run mastery` | 提取专精底板图案，已有的文件跳过 |
+| `npm run mastery -- --force` | 重新提取 |
+
+专精图案是 64 张点亮态光晕，路径走 `PassiveSkills.MasteryGroup → PassiveSkillMasteryGroups.Art → PassiveSkillTreeMasteryArt.ActiveEffectImage`。dat 里写的路径是 `Art/2DArt/UIImages/InGame/...`，Bundles2 内实际多一段 `Textures/Interface/2D`，脚本读取时补上，输出按 dat 路径落到 `data/icons`。天赋树节点的 `activeEffectImage` 由 `npm run extract` 写入，前端据此定位图案并区分点亮状态。
+
 ### `npm run centre`
 
 脚本：`scripts/cache-centre.mjs`
@@ -119,10 +129,10 @@ npm run build -- --force
 
 | 用法 | 作用 |
 |---|---|
-| `npm run centre` | 下载中心角色立绘和金环，已有的文件跳过 |
-| `npm run centre -- --force` | 重新下载 |
+| `npm run centre` | 从本机客户端重建中心角色立绘和金环 |
+| `npm run centre -- --force` | 同样完整重建（兼容旧命令） |
 
-图来自 WeGame 游戏助手的天赋雪碧图，每张按职业切开：基础职业一张，每个升华一张。游侠的第二格是未实装升华，探路者（`Ranger3`）用第三格。文件在 `data/icons/centre`，裁切坐标在 `src/generated/centre-art.json`。助手换资源后如果地址变了，改脚本里的 `spriteUrl`。有静态缓存时会对照职业名，对不上就停下来。
+立绘与金环从本机客户端资源完整重建，产出 `data/icons/centre` 与 `src/generated/centre-art.json`；ffmpeg 需要在 PATH 里。资源定位、权威映射和拼图尺寸见 [DATA-EXTRACTION.md](DATA-EXTRACTION.md#5-中文宝石图标与立绘)。升华图对不上天赋树时脚本报错停下。
 
 ## 桌面 exe
 
@@ -141,6 +151,7 @@ npm run build:exe
 ## 页面怎么用这份缓存
 
 `src/data/loadGameData.ts` 在启动时读入缓存。角色列表、天赋树和中文都来自这里，不再请求 `data/*.json`。
+
 
 
 

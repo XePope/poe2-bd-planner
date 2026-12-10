@@ -18,7 +18,7 @@ function makeDeps() {
     mutate: (id, fn) => {
       const entry = registry.builds.find((b) => b.id === id)
       if (!entry) return false
-      fn(entry.doc)
+      if (fn(entry.doc) === false) return false
       entry.dirty = true
       entry.revision += 1
       return true
@@ -194,6 +194,29 @@ describe('MCP 工具注册表', () => {
       await executeTool('build', req('validate'), deps),
     )
     expect(result.issues.some((issue) => issue.issues.includes('GEM_NOT_FOUND'))).toBe(true)
+  })
+
+  it('guard 失败不提交：revision 与 dirty 保持不变', async () => {
+    const { deps } = makeDeps()
+    const before = deps.revision(null)
+    expect(before).toBe(0)
+
+    // 未知宝石被 requireGem 拒绝：mutate 收到 false，不应产生一次提交。
+    const bad = await executeTool('skill', req('add', { gem_id: 'NotARealGem' }), deps)
+    expect(bad.error?.code).toBe('GEM_NOT_FOUND')
+    expect(deps.revision(null)).toBe(before)
+    expect(deps.isDirty(null)).toBe(false)
+
+    // 成功写入则恰好递增一次。
+    const gems = data<{ items: Array<{ id: string; kind: string }> }>(
+      await executeTool('catalog', req('gems', { limit: 0 }), deps),
+    )
+    const main = gems.items.find((g) => g.kind === 'active')
+    expect(main).toBeTruthy()
+    const ok = await executeTool('skill', req('add', { gem_id: main!.id }), deps)
+    expect(ok.ok).toBe(true)
+    expect(deps.revision(null)).toBe(before + 1)
+    expect(deps.isDirty(null)).toBe(true)
   })
 
   it('serializeBuild 产物仍是标准 .build 字段', () => {
