@@ -13,6 +13,7 @@ import { saveBlob } from '../../model/saveFile'
 import { useActiveStage, useBuildStore } from '../../store/buildStore'
 import { ClassSwitch } from '../shared/ClassSwitch'
 import { Hint, InfoBanner, LoadingMark } from '../shared/Ui'
+import { Modal } from '../shared/Modal'
 import { StickerLayer } from './StickerLayer'
 import { MasteryBackdrop } from './MasteryBackdrop'
 import { useViewportMirror } from './viewportMirror'
@@ -56,6 +57,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
   const setPaintMode = useBuildStore((state) => state.setPaintMode)
   const setPassive = useBuildStore((state) => state.setPassive)
   const clearPassive = useBuildStore((state) => state.clearPassive)
+  const copyTalentToStages = useBuildStore((state) => state.copyTalentToStages)
   const addSticker = useBuildStore((state) => state.addSticker)
   const removeSticker = useBuildStore((state) => state.removeSticker)
   const reorderStickers = useBuildStore((state) => state.reorderStickers)
@@ -65,6 +67,8 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
   const [hover, setHover] = useState<{ skill: number; x: number; y: number } | null>(null)
   const [focus, setFocus] = useState<WorldRect | null>(null)
   const [query, setQuery] = useState('')
+  const [copyOpen, setCopyOpen] = useState(false)
+  const [copyTargets, setCopyTargets] = useState<string[]>([])
   const [draggingSticker, setDraggingSticker] = useState<string | null>(null)
   const [dropSticker, setDropSticker] = useState<string | null>(null)
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -227,12 +231,10 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
       passiveIds: entries.map((entry) => entry.id),
       passiveIdBySkill: passiveIds.bySkill,
       skillByPassiveId: passiveIds.byPassiveId,
+      weaponSets: allocation.weaponSets,
       classId: classDef?.id,
       locales,
       scope,
-      // 整树图节点太多，1600 宽时连线只有 0.15px、会被抗锯齿吃掉；给整树一档更高的分辨率，
-      // 导出图的线网密度才和屏幕上看到的一致。
-      ...(scope === 'full' ? { width: 2600, height: 1700 } : {}),
       resources,
       ascendancy: ascendancy || null,
       stickers: (stage.stickers ?? []).map((sticker, index) => ({
@@ -254,7 +256,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
       return
     }
     showToast(`已导出天赋图（${result.nodeCount} 个节点）`)
-  }, [tree, stage, doc, passiveIds, classDef, locales, resources, ascendancy, showToast])
+  }, [tree, stage, doc, passiveIds, allocation, classDef, locales, resources, ascendancy, showToast])
 
   const notables = tree
     ? allocation.allocatedNodes
@@ -266,17 +268,48 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
   return (
     <div className="tab-pane">
       <InfoBanner>
-        <b>{stage.name}</b>
-        {classDef ? ` · ${classLabel(classDef.name)}` : ' · 尚未选择角色'}
-        {ascendancy ? ` · ${ascendancyLabel(ascendancy)}` : ''}
-        {startShown?.name ? ` · 起点 ${startShown.name}` : ''}
-        {points ? ` · 天赋 ${points.passive} / 升华 ${points.ascendancy}` : ''}
-        {` · 等级 ${stage.level_interval[1]} 大约提供 ${levelPoints} 点（不含任务点）`}
-        <span className="tree-export">
-          <button type="button" className="btn-mini" onClick={() => exportImage('allocated')}>导出已分配图</button>
-          <button type="button" className="btn-mini" onClick={() => exportImage('full')}>导出整树图</button>
-        </span>
+        <div className="tree-banner">
+          <div className="tree-banner-main">
+            <span className="tree-banner-side">
+              <b>{stage.name}</b>
+              {classDef ? ` · ${classLabel(classDef.name)}` : ' · 尚未选择角色'}
+              {ascendancy ? ` · ${ascendancyLabel(ascendancy)}` : ''}
+              {startShown?.name ? ` · 起点 ${startShown.name}` : ''}
+            </span>
+            {points ? (
+              <span className="tree-banner-points">
+                <span className="tree-banner-points-main">天赋 {points.passive} / 升华 {points.ascendancy}</span>
+                <span
+                  className="tree-banner-weapons"
+                  title="含未分组的共用节点：它们在每个武器组里都生效；升华点数单独显示。"
+                >
+                  <span className="weapon-one">武器1 {points.weapon1}</span>
+                  <span className="weapon-two">武器2 {points.weapon2}</span>
+                </span>
+              </span>
+            ) : (
+              <span className="tree-banner-points" aria-hidden="true" />
+            )}
+            <span className="tree-banner-side">{`等级 ${stage.level_interval[1]} 大约提供 ${levelPoints} 点（不含任务点）`}</span>
+          </div>
+          <span className="tree-export">
+            <button type="button" className="btn-mini" onClick={() => exportImage('allocated')}>导出已分配图</button>
+            <button type="button" className="btn-mini" onClick={() => exportImage('full')}>导出整树图</button>
+            <button
+              type="button"
+              className="btn-mini"
+              disabled={doc.planner.stages.length < 2}
+              onClick={() => {
+                setCopyTargets([])
+                setCopyOpen(true)
+              }}
+            >
+              复制至阶段
+            </button>
+          </span>
+        </div>
       </InfoBanner>
+
       {!tree ? (
         status === 'loading' ? <LoadingMark /> : (
           <div className="form-pad">
@@ -493,6 +526,50 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
           </div>
         </div>
       ) : null}
+      <Modal
+        open={copyOpen}
+        title="复制至阶段"
+        onClose={() => setCopyOpen(false)}
+        footer={(
+          <>
+            <button type="button" className="btn" onClick={() => setCopyOpen(false)}>取消</button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={copyTargets.length === 0}
+              onClick={() => {
+                if (copyTalentToStages(stage.id, copyTargets)) {
+                  setCopyOpen(false)
+                  showToast(`已复制到 ${copyTargets.length} 个阶段`)
+                }
+              }}
+            >
+              覆盖
+            </button>
+          </>
+        )}
+      >
+        <p>{`将「${stage.name}」的天赋覆盖到以下阶段：`}</p>
+        <div className="copy-targets">
+          {doc.planner.stages.filter((item) => item.id !== stage.id).map((item) => (
+            <label key={item.id}>
+              <input
+                type="checkbox"
+                checked={copyTargets.includes(item.id)}
+                onChange={(event) => {
+                  const id = item.id
+                  setCopyTargets((current) => event.target.checked
+                    ? [...current, id]
+                    : current.filter((value) => value !== id))
+                }}
+              />
+              <span>{item.name}</span>
+              <span className="meta">Lv{item.level_interval[0]}-{item.level_interval[1]}</span>
+            </label>
+          ))}
+        </div>
+        <Hint>会替换目标阶段的天赋分配与顺序标签；技能、装备、阶段名称和等级区间不变。</Hint>
+      </Modal>
     </div>
   )
 }

@@ -308,11 +308,16 @@ try {
     const stats = row.statIds.length
       ? renderBlock(enChain, row.statIds, row.values).lines.map((line) => line.replace(/\\n/g, '\n'))
       : []
+    // 未实装占位节点：名字带 [DNT] 的行是 GGG 标记的废弃占位；Name 与 Stats 皆空的行
+    // 是升华盘预留空壳。两者都不渲染。涂油节点（IsAnointmentOnly）有名字和 stats，保留。
+    const rawName = String(c.Name?.[i] ?? '')
+    const isPlaceholder = rawName.includes('[DNT') || (!rawName && !row.statIds.length)
     return {
       id: String(c.Id?.[i] ?? ''),
-      name: String(c.Name?.[i] ?? ''),
+      name: rawName,
       icon: iconPath(c.Icon_DDSFile?.[i]),
       stats,
+      isPlaceholder,
       isKeystone: Boolean(c.IsKeystone?.[i]),
       isNotable: Boolean(c.IsNotable?.[i]),
       isJewelSocket: Boolean(c.IsJewelSocket?.[i]),
@@ -349,10 +354,20 @@ try {
     inOf.get(e.to).push(String(e.from))
   }
 
-  // nodes
+  // 未实装占位节点整条链路剔除：不进 nodes、不改 group/edges、不留 in/out 引用。
+  // 先扫全表识别空壳，再组装，确保清理引用时 excluded 已完整。
+  const excluded = new Set()
+  for (const g of layout.groups) {
+    for (const n of g.nodes) {
+      if (semantic(n.skill)?.isPlaceholder) excluded.add(n.skill)
+    }
+  }
+  log(`  未实装占位节点剔除 ${excluded.size} 个`)
+
   const nodes = {}
   for (const g of layout.groups) {
     for (const n of g.nodes) {
+      if (excluded.has(n.skill)) continue
       const sem = semantic(n.skill)
       const pos = posOfSkill.get(n.skill)
       // GGPK 里未启用的占位节点名带 [DNT-UNUSED] 前缀；GGG 导出把它们当空名。
@@ -369,8 +384,8 @@ try {
         orbitIndex: n.orbitIndex,
         x: r2(pos.x),
         y: r2(pos.y),
-        out: n.out.map(String),
-        in: inOf.get(n.skill) ?? [],
+        out: n.out.filter((id) => !excluded.has(id)).map(String),
+        in: (inOf.get(n.skill) ?? []).filter((id) => !excluded.has(Number(id))),
         edges: [],
       }
       if (sem && name) {
@@ -396,9 +411,10 @@ try {
     }
   }
 
-  // edges：带 orbit 与弧心
+  // edges：带 orbit 与弧心；任一端点是空壳的边整条剔除
   const edges = []
   for (const e of layout.edges) {
+    if (excluded.has(e.from) || excluded.has(e.to)) continue
     const a = posOfSkill.get(e.from), b = posOfSkill.get(e.to)
     if (!a || !b) continue
     const row = { from: e.from, to: e.to }
@@ -475,17 +491,21 @@ try {
   }
 
   // bounds
-  const allX = [...posOfSkill.values()].map((p) => p.x)
-  const allY = [...posOfSkill.values()].map((p) => p.y)
+  const kept = (skill) => !excluded.has(skill)
+  const allX = [...posOfSkill.entries()].filter(([skill]) => kept(skill)).map(([, p]) => p.x)
+  const allY = [...posOfSkill.entries()].filter(([skill]) => kept(skill)).map(([, p]) => p.y)
   const result = {
     tree: 'Default',
     classes,
-    groups: Object.fromEntries(layout.groups.map((g, idx) => [String(idx + 1), {
-      x: r2(g.x),
-      y: r2(g.y),
-      orbits: [...new Set(g.nodes.map((n) => n.orbit))],
-      nodes: g.nodes.map((n) => String(n.skill)),
-    }])),
+    groups: Object.fromEntries(layout.groups.map((g, idx) => {
+      const members = g.nodes.filter((n) => kept(n.skill))
+      return [String(idx + 1), {
+        x: r2(g.x),
+        y: r2(g.y),
+        orbits: [...new Set(members.map((n) => n.orbit))],
+        nodes: members.map((n) => String(n.skill)),
+      }]
+    })),
     nodes,
     edges,
     skillOverrides,

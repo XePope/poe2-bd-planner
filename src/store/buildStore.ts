@@ -6,6 +6,7 @@ import {
   addSticker,
   addSupport,
   clearStagePassives,
+  copyStageTalent,
   deleteSkill,
   deleteStage,
   deleteSupport,
@@ -99,6 +100,7 @@ interface BuildState {
   moveStage: (sourceId: string, targetId: string) => void
   setPassive: (stageId: string, tree: PassiveTreeState) => void
   clearPassive: (stageId: string) => void
+  copyTalentToStages: (sourceStageId: string, targetStageIds: string[]) => boolean
   addSticker: (stageId: string, passiveId: string) => void
   moveSticker: (stageId: string, stickerId: string, dx: number, dy: number) => void
   updateStickerText: (stageId: string, stickerId: string, text: string) => void
@@ -271,6 +273,26 @@ export const useBuildStore = create<BuildState>()(immer((set, get) => ({
     if (reject(state, requireStage(state.doc, stageId))) return false
     clearStagePassives(state.doc, stageId)
   }),
+  copyTalentToStages: (sourceStageId, targetStageIds) => {
+    let ok = false
+    editing(set, (state) => {
+      if (reject(state, requireStage(state.doc, sourceStageId))) return false
+      const targets = targetStageIds.filter((id) => id !== sourceStageId)
+      if (!targets.length) {
+        state.toast = { message: '请选择要覆盖的阶段。', error: true }
+        return false
+      }
+      for (const id of targets) {
+        if (reject(state, requireStage(state.doc, id))) return false
+      }
+      if (!copyStageTalent(state.doc, sourceStageId, targets)) {
+        state.toast = { message: '没有可覆盖的阶段。', error: true }
+        return false
+      }
+      ok = true
+    })
+    return ok
+  },
   addSticker: (stageId, passiveId) => editing(set, (state) => {
     if (reject(state, requireStage(state.doc, stageId))) return false
     if (addSticker(state.doc, stageId, passiveId) === null) return false

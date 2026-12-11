@@ -7,7 +7,7 @@ const VARIANTS = ['normalActive', 'notableActive', 'keystoneActive']
 
 /**
  * 官方节点外框。名字和 tree-react 的 `frameKeyFor` 完全一致，
- * 图来自 `data/node-frame-atlas.json`（`python scripts/build-node-frames.py` 裁好）。
+ * 图由 `npm run frames` 从本机客户端 GGPK 解出，落在 data/icons/official/frame。
  */
 const FRAME_KEYS = [
   'PSSkillFrame',

@@ -3,8 +3,8 @@
  *
  * 优先用 File System Access API（Chrome / Edge / WebView2 都支持）：
  * 直接 `showSaveFilePicker` 选位置 + `createWritable` 流式写入，中间不经过
- * data URL 和 `<a download>` 那一套，大图（2600×1700 的 PNG 有几 MB）更稳。
- * 拿不到 API 或被拒绝时退回 `<a download>`，行为与以前一致。
+ * data URL 和 `<a download>` 那一套，大图（整树图有几 MB）更稳。
+ * 拿不到 API 或被拒绝时退回 `<a download>` 下载。
  */
 export type SaveOutcome = 'saved' | 'cancelled' | 'downloaded'
 

@@ -22,6 +22,7 @@ const steps = [
   { id: 'gems', title: '技能宝石', script: 'scripts/build-gem-catalog.mjs', args: [], redo: true },
   { id: 'cache', title: '静态缓存', script: 'scripts/build-static-cache.mjs', args: [], redo: true },
   { id: 'icons', title: '天赋图标', script: 'scripts/cache-icons.mjs', args: [], redo: false },
+  { id: 'frames', title: '节点外框', script: 'scripts/build-node-frames.mjs', args: [], redo: false },
   { id: 'mastery', title: '专精底板图案', script: 'scripts/build-mastery-art.mjs', args: [], redo: false },
   { id: 'centre', title: '中心立绘', script: 'scripts/cache-centre.mjs', args: [], redo: false },
   { id: 'compile', title: '编译页面', script: '', args: [], redo: false },

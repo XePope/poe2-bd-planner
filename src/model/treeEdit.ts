@@ -204,14 +204,34 @@ function splitAllocated(
   return { allocatedNodes, ascendancyNodes, weaponSets: nextSets }
 }
 
-export function countPoints(data: TreeData, tree: PassiveTreeState): { passive: number; ascendancy: number } {
+export interface PointCounts {
+  passive: number
+  ascendancy: number
+  /** 武器组 I 可用的普通天赋点数，含未分组的共用节点。 */
+  weapon1: number
+  /** 武器组 II 可用的普通天赋点数，含未分组的共用节点。 */
+  weapon2: number
+}
+
+export function countPoints(data: TreeData, tree: PassiveTreeState): PointCounts {
   let passive = 0
+  let shared = 0
+  let set1 = 0
+  let set2 = 0
   for (const id of tree.allocatedNodes) {
     const node = data.nodes[id]
     if (!node || node.isFreeAllocate || node.isMastery || node.classesStart?.length) {
       continue
     }
     passive += 1
+    const weapon = tree.weaponSets[id]
+    if (weapon === 1) {
+      set1 += 1
+    } else if (weapon === 2) {
+      set2 += 1
+    } else {
+      shared += 1
+    }
   }
   let ascendancy = 0
   for (const id of tree.ascendancyNodes) {
@@ -221,7 +241,7 @@ export function countPoints(data: TreeData, tree: PassiveTreeState): { passive: 
     }
     ascendancy += 1
   }
-  return { passive, ascendancy }
+  return { passive, ascendancy, weapon1: shared + set1, weapon2: shared + set2 }
 }
 
 export function toggleNode(

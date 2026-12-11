@@ -19,6 +19,27 @@ describe('阶段操作连续性', () => {
     expect(useBuildStore.getState().doc.planner.stages).toHaveLength(5)
   })
 
+  it('复制天赋覆盖目标阶段只产生一次提交', () => {
+    useBuildStore.getState().resetDocument()
+    const state = useBuildStore.getState()
+    const [source, target] = state.doc.planner.stages
+    useBuildStore.setState((draft) => {
+      draft.doc.passives.push({ id: 'source-node', planner_stage_id: source.id })
+      draft.doc.passives.push({ id: 'target-node', planner_stage_id: target.id })
+    })
+    const id = state.registry.activeId
+    const before = state.buildRevision(id)
+
+    expect(useBuildStore.getState().copyTalentToStages(source.id, [target.id])).toBe(true)
+
+    const after = useBuildStore.getState()
+    expect(after.doc.passives.filter((row) => row.planner_stage_id === target.id).map((row) => row.id))
+      .toEqual(['source-node'])
+    expect(after.doc.passives.filter((row) => row.planner_stage_id === source.id).map((row) => row.id))
+      .toEqual(['source-node'])
+    expect(after.buildRevision(id)).toBe(before + 1)
+  })
+
   it('在 Immer draft 中复制带技能的阶段', () => {
     useBuildStore.getState().resetDocument()
     const source = useBuildStore.getState().doc.planner.stages[0].id

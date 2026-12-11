@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { buildScene } from '@poe2-toolkit/tree-core'
 import cache from '../generated/game-cache.json'
-import { frameScene } from './treeImage'
+import { buildImageScene, frameScene } from './treeImage'
 import { readGameCache } from '../data/loadGameData'
 import type { TreeData } from '@poe2-toolkit/tree-core'
 
-const data = readGameCache().tree as TreeData
+const game = readGameCache()
+const data = game.tree as TreeData
 
 describe('treeImage frameScene', () => {
   it('full 取主树边界', () => {
@@ -27,5 +28,21 @@ describe('treeImage frameScene', () => {
     const frame = frameScene(scene, { scope: 'allocated' })
     expect(Number.isFinite(frame.minX)).toBe(true)
     expect(frame.maxX).toBeGreaterThan(frame.minX)
+  })
+})
+
+describe('treeImage 武器组', () => {
+  it('出图场景保留已分配节点的武器组标记', () => {
+    const passiveId = Object.keys(game.passiveIds.byPassiveId)[0]
+    const skill = game.passiveIds.byPassiveId[passiveId]
+    const weaponSets = { [skill]: 2 as const }
+    const scene = buildImageScene({
+      tree: data,
+      passiveIds: [passiveId],
+      passiveIdBySkill: game.passiveIds.bySkill,
+      skillByPassiveId: game.passiveIds.byPassiveId,
+      weaponSets,
+    })
+    expect(scene.nodes.find((node) => node.skill === skill)?.weaponSet).toBe(2)
   })
 })

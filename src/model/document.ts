@@ -667,6 +667,53 @@ export function clearStagePassives(doc: BuildDocument, stageId: string): void {
   replaceStagePassives(doc, stageId, [])
 }
 
+/**
+ * 把源阶段的天赋分配与顺序标签覆盖到目标阶段。
+ * 只写 passives 和 stickers；技能、装备、阶段名称与等级区间都不动。
+ * 合并记录里的 shared 元数据不跟随复制，目标阶段按自己的等级区间落归属。
+ */
+export function copyStageTalent(
+  doc: BuildDocument,
+  sourceStageId: string,
+  targetStageIds: string[],
+): number {
+  const source = plannerStage(doc, sourceStageId)
+  if (!source) {
+    return 0
+  }
+  const targets = targetStageIds
+    .filter((id) => id !== sourceStageId)
+    .map((id) => plannerStage(doc, id))
+    .filter((stage): stage is PlannerStage => Boolean(stage))
+  if (!targets.length) {
+    return 0
+  }
+
+  const snapshot = (stageEntries(doc, sourceStageId)?.passives ?? []).map((passive) => {
+    const row = cloneRecord(passive)
+    delete row.planner_shared_stages
+    delete row.planner_shared_weapon_sets
+    return row
+  })
+  const stickers = (source.stickers ?? []).map((sticker) => cloneRecord(sticker))
+  const multiple = doc.planner.stages.length > 1
+
+  for (const target of targets) {
+    const passives = snapshot.map((passive) => {
+      const row: BuildPassive = { ...cloneRecord(passive), planner_stage_id: target.id }
+      if (multiple) {
+        row.level_interval = [...target.level_interval] as LevelInterval
+      } else {
+        delete row.level_interval
+      }
+      return row
+    })
+    replaceStagePassives(doc, target.id, passives)
+    target.stickers = stickers.map((sticker) => ({ ...cloneRecord(sticker), id: newId() }))
+  }
+  return targets.length
+}
+
 /** 贴纸的默认偏移：节点右上方，世界坐标，缩放后保持与节点的相对距离。 */
 export const STICKER_DEFAULT_OFFSET: Readonly<{ dx: number; dy: number }> = { dx: 160, dy: -120 }
 

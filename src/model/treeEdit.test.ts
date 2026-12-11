@@ -27,4 +27,16 @@ describe.skipIf(!existsSync(treeFile))('toggleNode', () => {
     const cleared = toggleNode(data, witch, 'Infernalist', allocated, neighbor, 0)
     expect(cleared.allocatedNodes).not.toContain(neighbor)
   })
+
+  it('武器组点数包含共用节点', () => {
+    const allocated = toggleNode(data, witch, 'Infernalist', emptyTree(), neighbor, 0)
+    const shared = countPoints(data, allocated)
+    expect(shared.weapon1).toBe(shared.passive)
+    expect(shared.weapon2).toBe(shared.passive)
+
+    const group1 = { ...allocated, weaponSets: { [neighbor!]: 1 as const } }
+    const only1 = countPoints(data, group1)
+    expect(only1.weapon1).toBe(shared.passive)
+    expect(only1.weapon2).toBe(0)
+  })
 })

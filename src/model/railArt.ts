@@ -10,6 +10,16 @@ export const RAIL_GAP = 4.8
 const RAIL_COLOR = '#7d6836'
 const RAIL_ACTIVE = '#fcde86'
 const RAIL_GAP_INACTIVE = '#141518'
+/** 与 tree-react 的 DEFAULT_TREE_COLORS.weaponSet 一致：组 I 红、组 II 绿。 */
+const RAIL_SET_ACTIVE: Record<1 | 2, string> = { 1: '#e05252', 2: '#4fbf7a' }
+/**
+ * 三层各自的线宽下限。整树导出时缩放比只有 0.05，三层理论宽度都不足 1px；
+ * 若共用一个下限会被压成等宽，黑缝（与背景同色）盖掉铜底轨，连线整条消失。
+ * 分层下限保证铜轨最宽、黑缝居中、亮芯最细，低缩放下仍看得出双轨。
+ */
+const RAIL_MIN_TRACK = 3
+const RAIL_MIN_GAP = 1
+const RAIL_MIN_ACTIVE = 1.4
 
 export interface RailView {
   project: (x: number, y: number) => { x: number; y: number }
@@ -58,13 +68,12 @@ export function drawRails(
   }
   const ox = shift?.x ?? 0
   const oy = shift?.y ?? 0
-  const pass = (picked: readonly PlacedConnection[], color: string, width: number) => {
+  const pass = (picked: readonly PlacedConnection[], color: string, width: number, minWidth: number) => {
     if (picked.length === 0) {
       return
     }
     ctx.strokeStyle = color
-    // 极小缩放下 0.15px 会被抗锯齿抹掉，给描边一个下限。
-    ctx.lineWidth = Math.max(0.9, width * view.scale)
+    ctx.lineWidth = Math.max(minWidth, width * view.scale)
     ctx.lineCap = 'round'
     ctx.beginPath()
     for (const conn of picked) {
@@ -74,9 +83,13 @@ export function drawRails(
   }
   ctx.save()
   ctx.lineJoin = 'round'
-  pass(connections, RAIL_COLOR, RAIL_GAP + RAIL_WIDTH * 2)
-  pass(connections.filter((conn) => !conn.active), RAIL_GAP_INACTIVE, RAIL_GAP)
-  pass(connections.filter((conn) => conn.active), RAIL_ACTIVE, RAIL_WIDTH)
+  pass(connections, RAIL_COLOR, RAIL_GAP + RAIL_WIDTH * 2, RAIL_MIN_TRACK)
+  pass(connections.filter((conn) => !conn.active), RAIL_GAP_INACTIVE, RAIL_GAP, RAIL_MIN_GAP)
+  // 共用节点保持金色；跨组连线在 buildScene 里被标为未激活，不进入这一层。
+  for (const set of [undefined, 1, 2] as const) {
+    const picked = connections.filter((conn) => conn.active && conn.weaponSet === set)
+    pass(picked, set === undefined ? RAIL_ACTIVE : RAIL_SET_ACTIVE[set], RAIL_WIDTH, RAIL_MIN_ACTIVE)
+  }
   ctx.restore()
 }
 

@@ -5,6 +5,7 @@ import {
   addSticker,
   addSupport,
   createDefaultDocument,
+  copyStageTalent,
   duplicateStage,
   moveSkill,
   moveSupport,
@@ -12,6 +13,7 @@ import {
   patchSupport,
   removeSticker,
   reorderStickers,
+  replaceStagePassives,
   serializeBuild,
   stageEntries,
 } from './document'
@@ -147,6 +149,36 @@ describe('阶段按标记隔离', () => {
     const id = duplicateStage(doc, doc.planner.stages[0].id)!
     expect(doc.passives).toHaveLength(2)
     expect(stageEntries(doc, id)?.passives.map((row) => row.id)).toEqual(['dexterity46'])
+  })
+
+  it('复制天赋覆盖目标阶段，改写归属并保留武器组与顺序标签', () => {
+    const doc = createDefaultDocument()
+    const [source, target] = doc.planner.stages
+    replaceStagePassives(doc, source.id, [{
+      id: 'dexterity46',
+      planner_stage_id: source.id,
+      weapon_set: 2,
+      additional_text: '备注',
+      planner_shared_stages: [source.id],
+    }])
+    const stickerId = addSticker(doc, source.id, 'dexterity46')!
+
+    expect(copyStageTalent(doc, source.id, [source.id, target.id])).toBe(1)
+
+    const copied = stageEntries(doc, target.id)?.passives ?? []
+    expect(copied).toHaveLength(1)
+    expect(copied[0]).toMatchObject({
+      id: 'dexterity46',
+      planner_stage_id: target.id,
+      weapon_set: 2,
+      additional_text: '备注',
+      level_interval: target.level_interval,
+    })
+    expect(copied[0]).not.toHaveProperty('planner_shared_stages')
+    const targetStickers = doc.planner.stages.find((item) => item.id === target.id)?.stickers ?? []
+    expect(targetStickers).toHaveLength(1)
+    expect(targetStickers[0].id).not.toBe(stickerId)
+    expect(stageEntries(doc, source.id)?.passives).toHaveLength(1)
   })
 
   it('占满 1-100 时仍可新增阶段', () => {

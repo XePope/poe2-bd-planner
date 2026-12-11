@@ -31,6 +31,8 @@ export interface TreeImageOptions {
   /** 数字 skill id → passive id 的映射。 */
   passiveIdBySkill: Record<number, string>
   skillByPassiveId: Record<string, number>
+  /** 数字 skill id → 武器组；已分配节点的外框与激活连线按组着色。 */
+  weaponSets?: Record<number, 1 | 2>
   classId?: number | null
   locales?: Record<string, TreeLocale>
   scope?: TreeImageScope
@@ -54,6 +56,9 @@ export interface TreeImageResult {
 
 /** 背景色。连线参数在 model/railArt 里（屏幕与导出共用）。 */
 const BACKDROP = '#141518'
+/** 整树有五千多个节点，1600×1000 时每个只有 4px；全图默认放大到 5200×3400。 */
+const FULL_WIDTH = 5200
+const FULL_HEIGHT = 3400
 /** 未点亮图标的压暗色，与 tree-react 的 ICON_DIM（0x808080）一致。 */
 const ICON_DIM_RGB = '128,128,128'
 /** 与 .sticker 的一组 CSS 变量/尺寸对齐，导出图里的药丸才和屏幕上一模一样。 */
@@ -71,6 +76,9 @@ const STICKER_LINE_HEIGHT = 20
 const STICKER_MIN_WIDTH = 26
 const STICKER_FONT_SIZE = 13
 const STICKER_BADGE_FONT_SIZE = 11
+
+/** 与 tree-react 的 DEFAULT_TREE_COLORS.weaponSet 一致。 */
+const WEAPON_SET_COLOR: Record<1 | 2, string> = { 1: '#e05252', 2: '#4fbf7a' }
 
 const KIND_COLOR: Record<string, string> = {
   normal: '#3a5b54',
@@ -108,6 +116,46 @@ function pillBoundary(halfW: number, halfH: number, radius: number, ux: number, 
 
 function translate(name: string, locale: TreeLocale | null): string {
   return locale?.names[name] ?? name
+}
+
+/**
+ * Pixi 的 Sprite.tint 是逐像素乘色。canvas 用离屏 multiply 叠色，再用原图
+ * alpha 做蒙版，透明区域不会沾上组色。
+ */
+function tintedFrame(image: CanvasImageSource, size: number, color: string): HTMLCanvasElement | null {
+  const side = Math.max(1, Math.ceil(size))
+  const canvas = document.createElement('canvas')
+  canvas.width = side
+  canvas.height = side
+  const ctx = canvas.getContext('2d')
+  if (!ctx) {
+    return null
+  }
+  ctx.drawImage(image, 0, 0, side, side)
+  ctx.globalCompositeOperation = 'multiply'
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, side, side)
+  ctx.globalCompositeOperation = 'destination-in'
+  ctx.drawImage(image, 0, 0, side, side)
+  return canvas
+}
+
+/** 出图场景：与屏幕一样由 buildScene 给已分配节点和激活连线打武器组标记。 */
+export function buildImageScene(options: TreeImageOptions): Scene {
+  const allocated = new Set<number>()
+  for (const id of options.passiveIds) {
+    const skill = options.skillByPassiveId[id]
+    if (skill !== undefined) {
+      allocated.add(skill)
+    }
+  }
+  return buildScene(options.tree, {
+    allocation: {
+      ...(options.classId ? { classId: options.classId } : {}),
+      allocated: [...allocated],
+      ...(options.weaponSets ? { weaponSets: options.weaponSets } : {}),
+    },
+  })
 }
 
 export function frameScene(scene: Scene, options: Pick<TreeImageOptions, 'scope' | 'classId'>): WorldRect {
@@ -233,22 +281,10 @@ function drawTreeImage(options: TreeImageOptions): {
   scope: TreeImageScope
   nodeCount: number
 } | null {
-  const width = options.width ?? 1600
-  const height = options.height ?? 1000
-  const allocated = new Set(options.passiveIds)
-  const allocatedSkills = new Set<number>()
-  for (const id of allocated) {
-    const skill = options.skillByPassiveId[id]
-    if (skill !== undefined) {
-      allocatedSkills.add(skill)
-    }
-  }
-  const scene = buildScene(options.tree, {
-    allocation: {
-      ...(options.classId ? { classId: options.classId } : {}),
-      allocated: [...allocatedSkills],
-    },
-  })
+  const full = options.scope === 'full'
+  const width = options.width ?? (full ? FULL_WIDTH : 1600)
+  const height = options.height ?? (full ? FULL_HEIGHT : 1000)
+  const scene = buildImageScene(options)
   const frame = withStickers(frameScene(scene, options), scene, options)
   const spanX = frame.maxX - frame.minX || 1
   const spanY = frame.maxY - frame.minY || 1
@@ -392,7 +428,9 @@ function drawTreeImage(options: TreeImageOptions): {
     }
     // 未分配与已分配是两张官方图，不再叠半透明，否则比屏幕淡。
     if (frameImage && frameSize > 0) {
-      ctx.drawImage(frameImage, point.x - frameSize / 2, point.y - frameSize / 2, frameSize, frameSize)
+      const set = node.allocated ? node.weaponSet : undefined
+      const frame = set ? tintedFrame(frameImage, frameSize, WEAPON_SET_COLOR[set]) ?? frameImage : frameImage
+      ctx.drawImage(frame, point.x - frameSize / 2, point.y - frameSize / 2, frameSize, frameSize)
     } else if (!iconImage) {
       // 没有任何贴图资源时（MCP 后台出图）退回小圆点，颜色仍按节点类型区分。
       const radius = Math.max(1.5, (node.radius || node.iconSize / 2) * scale)

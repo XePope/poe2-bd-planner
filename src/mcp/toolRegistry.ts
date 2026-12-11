@@ -550,7 +550,9 @@ function passiveTools(
       if (!stageOf(doc, id)) return fail('STAGE_NOT_FOUND', `阶段不存在：${id}`, 'stage_id')
       const rows = stageEntries(doc, id)?.passives ?? []
       const allocation = allocationFromPassives(rows, lookup(deps))
-      const points = deps.game.tree ? countPoints(deps.game.tree, allocation) : { passive: 0, ascendancy: 0 }
+      const points = deps.game.tree
+        ? countPoints(deps.game.tree, allocation)
+        : { passive: 0, ascendancy: 0, weapon1: 0, weapon2: 0 }
       return { stage_id: id, passives: rows, points }
     })
   }
@@ -608,11 +610,13 @@ function passiveTools(
         return fail('INVALID_ARG', 'scope 只能是 allocated 或 full', 'scope')
       }
       const passives = stageEntries(doc, stageId)?.passives ?? []
+      const weaponSets = allocationFromPassives(passives, lookupFromGame(tree, deps.game.passiveIds)).weaponSets
       const result = renderTreeImage({
         tree,
         passiveIds: passives.map((p) => p.id),
         passiveIdBySkill: deps.game.passiveIds.bySkill,
         skillByPassiveId: deps.game.passiveIds.byPassiveId,
+        weaponSets,
         locales: deps.game.locales,
         scope,
       })
