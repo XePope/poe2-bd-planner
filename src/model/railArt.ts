@@ -1,4 +1,5 @@
 import type { PlacedConnection, Scene } from '@poe2-toolkit/tree-core'
+import type { WeaponSet } from './document'
 
 /**
  * 连线美术：直线与弧线共用同一套矢量三明治（铜色轨 + 黑缝 + 亮金芯）。
@@ -10,8 +11,8 @@ export const RAIL_GAP = 4.8
 const RAIL_COLOR = '#7d6836'
 const RAIL_ACTIVE = '#fcde86'
 const RAIL_GAP_INACTIVE = '#141518'
-/** 与 tree-react 的 DEFAULT_TREE_COLORS.weaponSet 一致：组 I 红、组 II 绿。 */
-const RAIL_SET_ACTIVE: Record<1 | 2, string> = { 1: '#e05252', 2: '#4fbf7a' }
+/** 与 tree-react 的 DEFAULT_TREE_COLORS.weaponSet 一致：组 I 红、组 II 绿、组 III 紫（武器大师）。 */
+const RAIL_SET_ACTIVE: Record<WeaponSet, string> = { 1: '#e05252', 2: '#4fbf7a', 3: '#a855f7' }
 /**
  * 三层各自的线宽下限。整树导出时缩放比只有 0.05，三层理论宽度都不足 1px；
  * 若共用一个下限会被压成等宽，黑缝（与背景同色）盖掉铜底轨，连线整条消失。
@@ -86,7 +87,7 @@ export function drawRails(
   pass(connections, RAIL_COLOR, RAIL_GAP + RAIL_WIDTH * 2, RAIL_MIN_TRACK)
   pass(connections.filter((conn) => !conn.active), RAIL_GAP_INACTIVE, RAIL_GAP, RAIL_MIN_GAP)
   // 共用节点保持金色；跨组连线在 buildScene 里被标为未激活，不进入这一层。
-  for (const set of [undefined, 1, 2] as const) {
+  for (const set of [undefined, 1, 2, 3] as const) {
     const picked = connections.filter((conn) => conn.active && conn.weaponSet === set)
     pass(picked, set === undefined ? RAIL_ACTIVE : RAIL_SET_ACTIVE[set], RAIL_WIDTH, RAIL_MIN_ACTIVE)
   }

@@ -8,16 +8,15 @@ import { worldToScreen } from './viewportMirror'
 interface MasteryBackdropProps {
   scene: Scene
   viewport: Viewport | null
-  /** 激活的升华盘：它自己的连线要跟着盘一起搬进中枢。 */
-  activeAscendancy?: string
 }
 
 /**
  * 底板层：垫在 TreeView 的 WebGL 画布下面（Pixi 用 backgroundAlpha: 0，下面能透出来），
- * 先画专精图案、再画连线 —— 节点仍由 TreeView 画在上面。
+ * 先画专精图案、再画主树连线 —— 节点仍由 TreeView 画在上面。
+ * 升华盘连线由 TreeView 自绘，因为它要压在中心立绘之上。
  * 平移缩放时跟着视口一起重画，导出图用的是同一套绘制函数。
  */
-export function MasteryBackdrop({ scene, viewport, activeAscendancy }: MasteryBackdropProps) {
+export function MasteryBackdrop({ scene, viewport }: MasteryBackdropProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [artReady, setArtReady] = useState(false)
   const { tree } = useGameData()
@@ -68,7 +67,9 @@ export function MasteryBackdrop({ scene, viewport, activeAscendancy }: MasteryBa
       width,
       height,
     })
-    // 连线：与导出调用同一个函数，直线和弧线同一套画法。
+    // 主树连线：与导出调用同一个函数，直线和弧线同一套画法。
+    // 升华盘连线不在这里画：它搬到中枢后要压在 TreeView 的中心立绘之上、
+    // 节点之下，只能由 TreeView 自己的 ascLayer 绘制（见 scripts/patch-tree-react.mjs）。
     {
       const view = {
         project: (x: number, y: number) => worldToScreen(viewport, x, y),
@@ -76,15 +77,9 @@ export function MasteryBackdrop({ scene, viewport, activeAscendancy }: MasteryBa
         width,
         height,
       }
-      const disc = activeAscendancy
-        ? scene.centre.ascendancies.find((item) => item.id === activeAscendancy)
-        : undefined
-      const shift = disc ? { x: scene.centre.centre.x - disc.worldAnchor.x, y: scene.centre.centre.y - disc.worldAnchor.y } : null
-      const layers = railLayers(scene, disc ? disc.replaces ?? disc.id : undefined)
-      drawRails(ctx, layers.main, view, null)
-      drawRails(ctx, layers.ascendancy, view, shift)
+      drawRails(ctx, railLayers(scene, null).main, view, null)
     }
-  }, [scene, viewport, artReady, activeAscendancy])
+  }, [scene, viewport, artReady])
 
   return <canvas ref={canvasRef} className="mastery-layer" aria-hidden="true" />
 }

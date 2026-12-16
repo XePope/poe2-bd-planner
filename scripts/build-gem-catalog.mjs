@@ -1,7 +1,7 @@
 /**
- * 从本机客户端抽出技能宝石的官方 id 和名称。
+ * 从本机客户端抽出技能宝石的官方 id、简体名、繁体名和图标。
  * 存档里的 skills[].id 是 BaseItemTypes.Id，例如 Metadata/Items/Gems/SkillGemVolcanicFissure。
- * 简体名来自国服 simplified chinese 的 BaseItemTypes.Name，繁体名来自国际服 traditional chinese，按 Id 对照。
+ * 结构以国际服表为准，简体名来自国服 simplified chinese，繁体名来自国际服 traditional chinese。
  *
  *   npm run gems
  *   npm run gems -- --force
@@ -15,7 +15,7 @@ import { readDatFile } from '../node_modules/pathofexile-dat/dist/dat/dat-file.j
 import { readColumn } from '../node_modules/pathofexile-dat/dist/dat/reader.js'
 import { getHeaderLength } from '../node_modules/pathofexile-dat/dist/dat/header.js'
 import { openGgpkLoader } from './ggpk-bundle.mjs'
-import { GGPK_PATH, chineseClientDir } from './ggpk-path.mjs'
+import { GGPK_PATH, CN_ENABLED, chineseClientDir } from './ggpk-path.mjs'
 
 const root = process.cwd()
 const cacheDir = path.join(root, '.cache', 'gem-catalog')
@@ -28,21 +28,22 @@ const GEM_KIND = { 0: 'active', 1: 'support', 2: 'spirit' }
 const GEM_COLOR = { 1: 'r', 2: 'g', 3: 'b', 4: 'w' }
 const PLACEHOLDER = /\[DNT|^Coming Soon$|^Playtest |^Removed Skill$/
 
-const cnFiles = {
+const intlFiles = {
   skillgems: ['data/balance/skillgems.datc64', 'skillgems.datc64'],
   bases: ['data/balance/baseitemtypes.datc64', 'baseitemtypes.datc64'],
-  basesHans: ['data/balance/simplified chinese/baseitemtypes.datc64', 'baseitemtypes.zh-Hans.datc64'],
-  effects: ['data/balance/gemeffects.datc64', 'gemeffects.datc64'],
-  tags: ['data/balance/gemtags.datc64', 'gemtags.datc64'],
-  tagsHans: ['data/balance/simplified chinese/gemtags.datc64', 'gemtags.zh-Hans.datc64'],
-}
-
-const intlFiles = {
-  bases: ['data/balance/baseitemtypes.datc64', 'baseitemtypes.datc64'],
   basesHant: ['data/balance/traditional chinese/baseitemtypes.datc64', 'baseitemtypes.zh-Hant.datc64'],
+  effects: ['data/balance/gemeffects.datc64', 'gemeffects.datc64'],
   tags: ['data/balance/gemtags.datc64', 'gemtags.datc64'],
   tagsHant: ['data/balance/traditional chinese/gemtags.datc64', 'gemtags.zh-Hant.datc64'],
   visual: ['data/balance/itemvisualidentity.datc64', 'itemvisualidentity.datc64'],
+  craft: ['data/balance/skillcraftingdata.datc64', 'skillcraftingdata.datc64'],
+  craftHant: ['data/balance/traditional chinese/skillcraftingdata.datc64', 'skillcraftingdata.zh-Hant.datc64'],
+}
+
+const cnFiles = {
+  basesHans: ['data/balance/simplified chinese/baseitemtypes.datc64', 'baseitemtypes.zh-Hans.datc64'],
+  tagsHans: ['data/balance/simplified chinese/gemtags.datc64', 'gemtags.zh-Hans.datc64'],
+  craftHans: ['data/balance/simplified chinese/skillcraftingdata.datc64', 'skillcraftingdata.zh-Hans.datc64'],
 }
 
 function log(message) {
@@ -160,46 +161,26 @@ function stripBbcode(text) {
 }
 
 /**
- * 宝石切割界面的分类。Id 是 SkillCraftingData 的行 id，名称是国服和国际服的 Name。
+ * 宝石切割界面的分类。Id 是 SkillCraftingData 的行 id，简体名取国服、繁体名取国际服，缺译文退回英文。
  * 顺序按游戏里左侧列表：节杖、匕首、元素、秘术、原始、连枷、锤、斧、战弩、剑、战矛、弓。
  */
 const CRAFTING_ORDER = ['Monk', 'Assassin', 'Sorceress', 'Witch', 'Druid', 'Templar', 'Brute', 'Marauder', 'Mercenary', 'Gladiator', 'Huntress', 'Ranger']
 
-async function loadCrafting(schema) {
-  const cnRoot = path.join(cacheDir, 'cn')
-  const intlRoot = path.join(cacheDir, 'intl')
-  const cnDest = path.join(cnRoot, 'skillcraftingdata.datc64')
-  const hansDest = path.join(cnRoot, 'skillcraftingdata.zh-Hans.datc64')
-  const intlDest = path.join(intlRoot, 'skillcraftingdata.datc64')
-  const hantDest = path.join(intlRoot, 'skillcraftingdata.zh-Hant.datc64')
-  if (!await fileReady(cnDest) || !await fileReady(hansDest)) {
-    log('  补抽国服宝石切割分类')
-    const cn = await FileLoader.create(new SteamBundleLoader(chineseClientDir()))
-    await extractOne(cn, 'data/balance/skillcraftingdata.datc64', cnDest)
-    await extractOne(cn, 'data/balance/simplified chinese/skillcraftingdata.datc64', hansDest)
-  }
-  if (!await fileReady(intlDest) || !await fileReady(hantDest)) {
-    log('  补抽国际服宝石切割分类')
-    const intl = await openGgpkLoader(GGPK_PATH)
-    try {
-      await extractOne(intl.loader, 'data/balance/skillcraftingdata.datc64', intlDest)
-      await extractOne(intl.loader, 'data/balance/traditional chinese/skillcraftingdata.datc64', hantDest)
-    } finally {
-      intl.close()
-    }
-  }
+async function loadCrafting(schema, intlRoot, cnRoot) {
   const craftSchema = tableSchema(schema, 'SkillCraftingData')
-  const base = readTable(await readFile(cnDest), 'skillcraftingdata.datc64', craftSchema)
-  const hans = readTable(await readFile(hansDest), 'skillcraftingdata.zh-Hans.datc64', craftSchema)
-  const hant = readTable(await readFile(hantDest), 'skillcraftingdata.zh-Hant.datc64', craftSchema)
+  const base = readTablePrefix(await readFile(path.join(intlRoot, 'skillcraftingdata.datc64')), 'skillcraftingdata.datc64', craftSchema)
+  const hans = cnRoot ? readTablePrefix(await readFile(path.join(cnRoot, 'skillcraftingdata.zh-Hans.datc64')), 'skillcraftingdata.zh-Hans.datc64', craftSchema) : null
+  const hant = readTablePrefix(await readFile(path.join(intlRoot, 'skillcraftingdata.zh-Hant.datc64')), 'skillcraftingdata.zh-Hant.datc64', craftSchema)
+  const hansById = hans ? namesByIdSelf(hans, '国服') : new Map()
+  const hantById = namesByIdSelf(hant, '国际服')
   const categories = []
   for (let i = 0; i < base.rows; i += 1) {
     const id = base.columns.Id[i]
     if (typeof id !== 'string' || !id) continue
-    const simplified = String(hans.columns.Name[i] ?? '').trim()
     const english = String(base.columns.Name[i] ?? '').trim()
-    const traditional = String(hant.columns.Name[i] ?? '').trim()
-    const name = hasHan(simplified) ? simplified : english
+    const simplified = hansById.get(id) ?? ''
+    const traditional = hantById.get(id) ?? ''
+    const name = hasHan(simplified) ? simplified : (hasHan(traditional) ? traditional : english)
     const row = { id, name }
     if (hasHan(traditional) && traditional !== name) row.nameHant = traditional
     categories.push(row)
@@ -271,7 +252,30 @@ function tagNames(english, translated, label) {
   return map
 }
 
-function tagsFor(effectIndex, effects, cnTags, hansByTagId, hantByTagId) {
+/** 从单张本地化表（自带 Id 列）建 Id→名称 映射。国服与国际服行数可能不同，按 Id 对齐而不是行号。 */
+function namesByIdSelf(table, label) {
+  if (!table.columns.Id || !table.columns.Name) {
+    throw new Error(`${label} 缺少 Id 或 Name`)
+  }
+  const map = new Map()
+  for (let i = 0; i < table.rows; i += 1) {
+    const id = table.columns.Id[i]
+    const name = String(table.columns.Name[i] ?? '').trim()
+    if (typeof id === 'string' && id && name) map.set(id, name)
+  }
+  return map
+}
+
+/** 标签版自读映射：标签名里的 [Fire|火焰] 去掉标记，只留玩家看到的字。 */
+function tagNamesSelf(table, label) {
+  const map = namesByIdSelf(table, label)
+  for (const [id, name] of map) {
+    map.set(id, stripBbcode(name))
+  }
+  return map
+}
+
+function tagsFor(effectIndex, effects, tagsTable, hansByTagId, hantByTagId) {
   const rows = typeof effectIndex === 'number' ? effects.columns.GemTags?.[effectIndex] : null
   const hans = []
   const hant = []
@@ -279,12 +283,11 @@ function tagsFor(effectIndex, effects, cnTags, hansByTagId, hantByTagId) {
     return { tags: hans }
   }
   for (const index of rows) {
-    const id = cell(cnTags.columns.Id, index)
-    const fallback = stripBbcode(String(cell(cnTags.columns.Name, index) ?? ''))
+    const id = cell(tagsTable.columns.Id, index)
+    const fallback = stripBbcode(String(cell(tagsTable.columns.Name, index) ?? ''))
     if (typeof id !== 'string' || !id) continue
-    const name = hansByTagId.get(id) || fallback
-    if (!name) continue
-    hans.push(name)
+    const simplified = hansByTagId.get(id) || fallback
+    if (simplified) hans.push(simplified)
     const traditional = hantByTagId.get(id)
     if (traditional) hant.push(traditional)
   }
@@ -299,27 +302,13 @@ async function main() {
   const cnRoot = path.join(cacheDir, 'cn')
   const intlRoot = path.join(cacheDir, 'intl')
 
-  log('[1/4] 抽取国服简体表')
-  const cnReady = !force && progress.steps.cn === 'done' && await fileReady(path.join(cnRoot, 'baseitemtypes.zh-Hans.datc64'))
-  if (cnReady) {
-    log('  国服缓存已完成，跳过。需要重抽时加 --force')
-  } else {
-    const cnDir = chineseClientDir()
-    log(`  ${cnDir}`)
-    const cn = await FileLoader.create(new SteamBundleLoader(cnDir))
-    await extractSet('  国服文件', cn, cnFiles, cnRoot)
-    progress.steps.cn = 'done'
-    await saveProgress(progress)
-  }
-
-  log('[2/4] 抽取国际服繁体表')
+  log('[1/4] 抽取国际服表')
   const intlReady = !force && progress.steps.intl === 'done' && await fileReady(path.join(intlRoot, 'baseitemtypes.zh-Hant.datc64'))
   if (intlReady) {
     log('  国际服缓存已完成，跳过。需要重抽时加 --force')
   } else {
-    const ggpk = GGPK_PATH
-    log(`  ${ggpk}`)
-    const intl = await openGgpkLoader(ggpk)
+    log(`  ${GGPK_PATH}`)
+    const intl = await openGgpkLoader(GGPK_PATH)
     try {
       await extractSet('  国际服文件', intl.loader, intlFiles, intlRoot)
     } finally {
@@ -327,6 +316,23 @@ async function main() {
     }
     progress.steps.intl = 'done'
     await saveProgress(progress)
+  }
+
+  if (CN_ENABLED) {
+    log('[2/4] 抽取国服简体表')
+    const cnReady = !force && progress.steps.cn === 'done' && await fileReady(path.join(cnRoot, 'baseitemtypes.zh-Hans.datc64'))
+    if (cnReady) {
+      log('  国服缓存已完成，跳过。需要重抽时加 --force')
+    } else {
+      const cnDir = chineseClientDir()
+      log(`  ${cnDir}`)
+      const cn = await FileLoader.create(new SteamBundleLoader(cnDir))
+      await extractSet('  国服文件', cn, cnFiles, cnRoot)
+      progress.steps.cn = 'done'
+      await saveProgress(progress)
+    }
+  } else {
+    log('[2/4] 国服已关闭（CN_ENABLED=false），跳过简体抽取')
   }
 
   log('[3/4] 对照宝石名称')
@@ -339,49 +345,49 @@ async function main() {
   const effectsSchema = tableSchema(schema, 'GemEffects')
   const tagsSchema = tableSchema(schema, 'GemTags')
 
-  const cnBases = readTable(await readFile(path.join(cnRoot, 'baseitemtypes.datc64')), 'baseitemtypes.datc64', basesSchema)
-  const hansBases = readTable(await readFile(path.join(cnRoot, 'baseitemtypes.zh-Hans.datc64')), 'baseitemtypes.zh-Hans.datc64', basesSchema)
-  const intlBases = readTable(await readFile(path.join(intlRoot, 'baseitemtypes.datc64')), 'baseitemtypes.datc64', basesSchema)
-  const hantBases = readTable(await readFile(path.join(intlRoot, 'baseitemtypes.zh-Hant.datc64')), 'baseitemtypes.zh-Hant.datc64', basesSchema)
+  const intlBases = readTablePrefix(await readFile(path.join(intlRoot, 'baseitemtypes.datc64')), 'baseitemtypes.datc64', basesSchema)
+  const hansBases = CN_ENABLED ? readTablePrefix(await readFile(path.join(cnRoot, 'baseitemtypes.zh-Hans.datc64')), 'baseitemtypes.zh-Hans.datc64', basesSchema) : null
+  const hantBases = readTablePrefix(await readFile(path.join(intlRoot, 'baseitemtypes.zh-Hant.datc64')), 'baseitemtypes.zh-Hant.datc64', basesSchema)
   const visualSchema = tableSchema(schema, 'ItemVisualIdentity')
   const visual = readTablePrefix(await readFile(path.join(intlRoot, 'itemvisualidentity.datc64')), 'itemvisualidentity.datc64', visualSchema)
-  const skillGems = readTable(await readFile(path.join(cnRoot, 'skillgems.datc64')), 'skillgems.datc64', gemsSchema)
-  const effects = readTable(await readFile(path.join(cnRoot, 'gemeffects.datc64')), 'gemeffects.datc64', effectsSchema)
-  const cnTags = readTable(await readFile(path.join(cnRoot, 'gemtags.datc64')), 'gemtags.datc64', tagsSchema)
-  const hansTags = readTable(await readFile(path.join(cnRoot, 'gemtags.zh-Hans.datc64')), 'gemtags.zh-Hans.datc64', tagsSchema)
-  const intlTags = readTable(await readFile(path.join(intlRoot, 'gemtags.datc64')), 'gemtags.datc64', tagsSchema)
-  const hantTags = readTable(await readFile(path.join(intlRoot, 'gemtags.zh-Hant.datc64')), 'gemtags.zh-Hant.datc64', tagsSchema)
+  const skillGems = readTablePrefix(await readFile(path.join(intlRoot, 'skillgems.datc64')), 'skillgems.datc64', gemsSchema)
+  const effects = readTablePrefix(await readFile(path.join(intlRoot, 'gemeffects.datc64')), 'gemeffects.datc64', effectsSchema)
+  const intlTags = readTablePrefix(await readFile(path.join(intlRoot, 'gemtags.datc64')), 'gemtags.datc64', tagsSchema)
+  const hansTags = CN_ENABLED ? readTablePrefix(await readFile(path.join(cnRoot, 'gemtags.zh-Hans.datc64')), 'gemtags.zh-Hans.datc64', tagsSchema) : null
+  const hantTags = readTablePrefix(await readFile(path.join(intlRoot, 'gemtags.zh-Hant.datc64')), 'gemtags.zh-Hant.datc64', tagsSchema)
 
-  log(`  BaseItemTypes 国服 ${cnBases.rows} 行，国际服 ${intlBases.rows} 行；SkillGems ${skillGems.rows} 行`)
-  const hansById = namesById(cnBases, hansBases, '国服')
+  log(`  BaseItemTypes 国际服 ${intlBases.rows} 行，SkillGems ${skillGems.rows} 行`)
+  const hansById = hansBases ? namesByIdSelf(hansBases, '国服') : new Map()
   const hantById = namesById(intlBases, hantBases, '国际服')
-  const hansTagById = tagNames(cnTags, hansTags, '国服')
+  const hansTagById = hansTags ? tagNamesSelf(hansTags, '国服') : new Map()
   const hantTagById = tagNames(intlTags, hantTags, '国际服')
-  const crafting = await loadCrafting(schema)
+  const crafting = await loadCrafting(schema, intlRoot, CN_ENABLED ? cnRoot : null)
 
   const gems = []
   const seen = new Set()
   let skipped = 0
   for (let i = 0; i < skillGems.rows; i += 1) {
     const baseIndex = cell(skillGems.columns.BaseItemType, i)
-    const id = typeof baseIndex === 'number' ? cnBases.columns.Id[baseIndex] : ''
+    const id = typeof baseIndex === 'number' ? intlBases.columns.Id[baseIndex] : ''
     if (typeof id !== 'string' || !id || seen.has(id)) continue
-    const english = String(cnBases.columns.Name[baseIndex] ?? '').trim()
+    const english = String(intlBases.columns.Name[baseIndex] ?? '').trim()
     if (PLACEHOLDER.test(english)) {
       skipped += 1
       continue
     }
     const hans = hansById.get(id) ?? ''
     const hant = hantById.get(id) ?? ''
-    const name = hasHan(hans) ? hans : english
+    const name = hasHan(hans) ? hans : (hasHan(hant) ? hant : english)
     if (!name) continue
     seen.add(id)
     const effectIndex = skillGems.columns.GemEffects?.[i]?.[0]
-    const tags = tagsFor(effectIndex, effects, cnTags, hansTagById, hantTagById)
+    const tags = tagsFor(effectIndex, effects, intlTags, hansTagById, hantTagById)
     const kind = GEM_KIND[skillGems.columns.GemType?.[i] ?? -1] ?? 'active'
     const color = GEM_COLOR[skillGems.columns.GemColour?.[i] ?? -1] ?? 'w'
     const requiredLevel = Math.max(1, Number(skillGems.columns.MinLevelReq?.[i] ?? 1) || 1)
     const gem = { id, name, kind, tags: tags.tags, color, requiredLevel }
+    if (hasHan(hant) && hant !== name) gem.nameHant = hant
+    if (tags.tagsHant) gem.tagsHant = tags.tagsHant
     const visualIndex = cell(intlBases.columns.ItemVisualIdentity, intlBases.columns.Id.indexOf(id))
     const icon = cell(visual.columns.DDSFile, visualIndex)
     if (typeof icon === 'string' && icon.startsWith('Art/')) gem.icon = icon
@@ -392,8 +398,6 @@ async function main() {
     const tier = Number(skillGems.columns.CraftingLevel?.[i] ?? 0) || 0
     if (categories.length) gem.categories = categories
     if (tier > 0) gem.tier = tier
-    if (hasHan(hant) && hant !== name) gem.nameHant = hant
-    if (tags.tagsHant) gem.tagsHant = tags.tagsHant
     gems.push(gem)
   }
   gems.sort((a, b) => a.name.localeCompare(b.name, 'zh'))
@@ -413,7 +417,7 @@ async function main() {
   ]
   for (const id of samples) {
     const gem = gems.find((item) => item.id === id)
-    log(`  ${id} → ${gem ? `${gem.name}${gem.nameHant ? ` / ${gem.nameHant}` : ''} [${gem.kind}]` : '没有这颗宝石'}`)
+    log(`  ${id} → ${gem ? `${gem.name} [${gem.kind}]` : '没有这颗宝石'}`)
   }
 
   progress.steps.build = { status: 'done', at: new Date().toISOString(), count: gems.length }

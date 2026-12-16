@@ -31,6 +31,20 @@ describe('treeImage frameScene', () => {
   })
 })
 
+describe('treeImage 连线几何', () => {
+  it('同组同 orbit 的相邻节点沿 orbit 画弧，不是直线', () => {
+    const scene = buildScene(data)
+    const edges = scene.connections.filter((conn) => conn.from === 7344 || conn.to === 7344)
+    expect(edges).toHaveLength(2)
+    expect(edges.every((conn) => conn.kind === 'arc')).toBe(true)
+    const centres = edges.map((conn) => conn.arc)
+    expect(centres.every((arc) => arc && Number.isFinite(arc.radius) && arc.radius > 0)).toBe(true)
+    // 两条边都在 orbit 3 上，弧心应重合在该 orbit 的圆心（也就是所属 group 的中心）。
+    expect(Math.abs(centres[0]!.cx - centres[1]!.cx)).toBeLessThan(1)
+    expect(Math.abs(centres[0]!.cy - centres[1]!.cy)).toBeLessThan(1)
+  })
+})
+
 describe('treeImage 武器组', () => {
   it('出图场景保留已分配节点的武器组标记', () => {
     const passiveId = Object.keys(game.passiveIds.byPassiveId)[0]

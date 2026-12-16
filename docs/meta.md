@@ -10,7 +10,7 @@ npm run build
 
 这条命令按下面的顺序重做数据，然后编译出 `dist/`。每一步都会打印进度。中断后直接再运行，已完成的步骤跳过，从失败的那一步继续。进度记在 `.cache/package-release/progress.json`。
 
-一次新的打包会从本机客户端重建天赋树，抽出简体、繁体、技能宝石、天赋与宝石图标和专精底板，从同一客户端重建中心立绘和金环，并重写静态缓存。整份资源都要重新生成时：
+一次新的打包会从国际服客户端重建天赋树，从国际服抽繁体、从国服抽简体，再抽技能宝石、天赋与宝石图标和专精底板，从国际服客户端重建中心立绘和金环，并重写静态缓存。国服可用与否由 `scripts/ggpk-path.mjs` 的 `CN_ENABLED` 控制，国服未同步时置 false 即可整体跳过简体。整份资源都要重新生成时：
 
 ```
 npm run build -- --force
@@ -25,7 +25,7 @@ npm run build -- --force
 1. `npm run extract`
    从本机 GGPK 重建天赋树。
 2. `npm run locale`
-   从本机客户端抽出简体和繁体。没有客户端时这一步会停下来。
+   从国际服抽繁体、从国服抽简体（国服关闭时只抽繁体）。没有客户端时这一步会停下来。
 3. `npm run gems`
    从本机客户端抽出技能宝石的官方 id、中文名、切割分类、等阶和图标路径。
 4. `npm run cache`
@@ -50,7 +50,7 @@ npm run build -- --force
 | `npm run extract` | 从本机 GGPK 重建天赋树，本地已有则跳过 |
 | `npm run extract -- --force` | 忽略本地已有文件，重新从 GGPK 重建 |
 
-天赋树完全从本机官方客户端重建，不访问 GitHub。`scripts/extract.mjs` 调用 `scripts/build-tree-from-ggpk.mjs`，产出写入 `data/passive-tree.json`，版本记在 `data/manifest.json`（`treeSource` 为 `local-ggpk`）。客户端换版本后重跑 `npm run extract -- --force` 即可同步。格式与语义映射见 [DATA-EXTRACTION.md](DATA-EXTRACTION.md#4-天赋树psg-格式与语义拼装)。
+天赋树完全从本机官方客户端重建，不访问 GitHub。`scripts/extract.mjs` 调用 `scripts/build-tree-from-ggpk.mjs`，产出写入 `data/passive-tree.json`，版本记在 `data/manifest.json`（`treeSource` 为 `local-ggpk`）。同一次抽取还写入职业 / 升华的节点显示覆盖，以及被替代升华的关系；显示专用节点不参与布局与导出。客户端换版本后重跑 `npm run extract -- --force` 即可同步。格式与语义映射见 [DATA-EXTRACTION.md](DATA-EXTRACTION.md#4-天赋树psg-格式与语义拼装)。
 
 ### `npm run locale`
 
@@ -60,17 +60,23 @@ npm run build -- --force
 
 | 用法 | 作用 |
 |---|---|
-| `npm run locale` | 生成简体和繁体 |
-| `npm run locale -- --force` | 重新从客户端抽表 |
+| `npm run locale` | 生成简体、繁体；顺带补全客户端未翻译的繁中节点名 |
+| `npm run locale -- --force` | 重新从客户端抽表，并重新抓取全部繁中补全 |
+| `npm run locale -- --no-fetch` | 离线生成，不访问 poe2db.tw |
+| `npm run locale:overrides` | 单独抓取 `data/locale-missing.json` 里的缺译节点 |
 
-简体名字来自国服 `data/balance/simplified chinese/passiveskills.datc64`，繁体名字来自国际服 `data/balance/traditional chinese/passiveskills.datc64`。效果描述用各自客户端里 `Simplified Chinese` 和 `Traditional Chinese` 段。两套用词不一样，不要把一套转成另一套。
+天赋节点名来自国服 `data/balance/simplified chinese/passiveskills.datc64`、繁体来自国际服 `data/balance/traditional chinese/passiveskills.datc64`，效果描述读各自客户端 CSD 的 `Simplified Chinese` / `Traditional Chinese` 段。职业名与升华名另从同目录下的 `characters.datc64`、`ascendancy.datc64` 按行号对照生成 `data/labels.json`，再由 `npm run cache` 写入 `src/generated/labels.json`，前端不再手写译名表。国服由 `ggpk-path.mjs` 的 `CN_ENABLED` 控制，关闭时简体标签回退繁体。
 
-客户端路径集中在 `scripts/ggpk-path.mjs` 的初始变量里：国服客户端是 WeGame 库根目录下带固定标记的目录，读其中的 `Bundles2`；国际服客户端是独立的 `Content.ggpk`。换机器或重装时只改这个文件，脚本从它导入，文档不写本机路径。
+繁中表里 `Name` 与英文名相同或不含汉字的行属于客户端未翻译，会写进 `data/locale-missing.json`；`scripts/fetch-locale-overrides.mjs` 从 poe2db.tw 繁中页面按节点 `id` 与 `skill` 校验后写入 `data/locale-overrides.json`，合并进繁体语言包。已收录条目不重抓，抓取失败只警告不中断。这个链路只补名称，效果描述仍以客户端 CSD 为准。
+
+客户端路径集中在 `scripts/ggpk-path.mjs` 的初始变量里，数据蓝本是国际服独立的 `Content.ggpk`。换机器或重装时只改这个文件，脚本从它导入，文档不写本机路径。
 
 产出：
 
-- `data/passive-tree.zh-Hans.json`
+- `data/passive-tree.zh-Hans.json`（`CN_ENABLED=true` 时）
 - `data/passive-tree.zh-Hant.json`
+- `data/labels.json`
+- `data/locale-overrides.json`（繁中缺译补全，随源码提交）
 
 `scripts/ggpk-bundle.mjs` 提供 GGPK 读取器，被多条命令共用，不要单独运行。需要临时探测资源时按 [DATA-EXTRACTION.md](DATA-EXTRACTION.md#3-探测怎么从-ggpk-拿到一手资料) 的骨架写一次性脚本。
 
@@ -85,7 +91,7 @@ npm run build -- --force
 | `npm run gems` | 生成 `data/gems.json` |
 | `npm run gems -- --force` | 重新从客户端抽表 |
 
-存档里的技能 id 是 `BaseItemTypes.Id`，例如 `Metadata/Items/Gems/SkillGemVolcanicFissure`。简体名来自国服 `data/balance/simplified chinese/baseitemtypes.datc64` 的 `Name`，繁体名来自国际服 `traditional chinese` 的同一列，按 Id 对照。哪些行是宝石由国服 `SkillGems` 决定，种类用 `GemType`（主动、辅助、精神）。切割分类写在 `CraftingTypes`，等阶写在 `CraftingLevel`，分类的简体和繁体名称来自 `SkillCraftingData.Name`。图标路径来自 `BaseItemTypes.ItemVisualIdentity` 指向的 `ItemVisualIdentity.DDSFile`，值为 `Art/2DItems/Gems/...`。客户端路径和 `npm run locale` 相同。单独跑这条之后，还要 `npm run cache`，页面才会读到；图标要再跑 `npm run icons`。`npm run build` 会把这些步骤接在后面。
+存档里的技能 id 是 `BaseItemTypes.Id`，例如 `Metadata/Items/Gems/SkillGemVolcanicFissure`。简体名称来自国服 `simplified chinese`、繁体名称来自国际服 `traditional chinese` 的 `BaseItemTypes.Name`，缺译文时退回英文；国服与国际服行数不同，简体按内容 Id 对齐而不是行号。哪些行是宝石由国际服 `SkillGems` 决定，种类用 `GemType`（主动、辅助、精神）。切割分类写在 `CraftingTypes`，等阶写在 `CraftingLevel`，分类名称来自 `SkillCraftingData` 的简体或繁体表。图标路径来自 `BaseItemTypes.ItemVisualIdentity` 指向的 `ItemVisualIdentity.DDSFile`，值为 `Art/2DItems/Gems/...`。客户端路径和 `npm run locale` 相同。单独跑这条之后，还要 `npm run cache`，页面才会读到；图标要再跑 `npm run icons`。`npm run build` 会把这些步骤接在后面。
 
 ### `npm run cache`
 
@@ -97,7 +103,7 @@ npm run build -- --force
 | `npm run cache` | 输入比缓存新时重新生成 |
 | `npm run cache -- --force` | 强制重写 |
 
-它读取 `data/passive-tree.json`，用 `@poe2-toolkit/tree-core` 规范化，并带上已有的中文和目录，写入 `src/generated/game-cache.json`。缺中文或缺目录时对应部分留空，不让整次失败。没有天赋树文件时会停下来并提示先提取。
+它读取 `data/passive-tree.json`，用 `@poe2-toolkit/tree-core` 规范化，并带上已有的中文和目录，写入 `src/generated/game-cache.json`。边的弧心随天赋树一起进缓存，屏幕和导出都按缓存里的弧心绘制连线。缺中文或缺目录时对应部分留空，不让整次失败。没有天赋树文件时会停下来并提示先提取。
 
 ### `npm run icons`
 
@@ -150,13 +156,7 @@ npm run build:exe
 
 ## 页面怎么用这份缓存
 
-`src/data/loadGameData.ts` 在启动时读入缓存。角色列表、天赋树和中文都来自这里，不再请求 `data/*.json`。
-
-
-
-
-
-
+`src/data/loadGameData.ts` 在启动时读入缓存。角色列表、天赋树和中文都来自这里，不再请求 `data/*.json`。天赋页的「天赋效果」列表也读这份缓存里的节点词缀和译文：英文原文与译文按同一条 stat 配对，各自合并本语言的数值。改变更文本只需重跑 `npm run locale` 与 `npm run cache`，页面逻辑不用改。
 
 
 

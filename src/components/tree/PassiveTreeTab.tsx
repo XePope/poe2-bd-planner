@@ -7,10 +7,12 @@ import { nodeHaystack, presentNode } from '../../data/locale'
 import { centreSpritesFor } from '../../data/centreArt'
 import { useTreeIcons } from '../../data/treeIcons'
 import { lookupFromGame, stageEntries } from '../../model/document'
-import { allocationFromPassives, countPoints, previewNode, toggleNode, type PaintMode } from '../../model/treeEdit'
+import { allocationFromPassives, countPoints, previewNode, toggleNode } from '../../model/treeEdit'
+import { collectActiveStats } from '../../model/statSummary'
 import { renderTreeImageBlob } from '../../model/treeImage'
 import { saveBlob } from '../../model/saveFile'
 import { useActiveStage, useBuildStore } from '../../store/buildStore'
+import { canUseThirdWeaponSet } from '../../model/slots'
 import { ClassSwitch } from '../shared/ClassSwitch'
 import { Hint, InfoBanner, LoadingMark } from '../shared/Ui'
 import { Modal } from '../shared/Modal'
@@ -56,19 +58,22 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
   const paintMode = useBuildStore((state) => state.paintMode)
   const setPaintMode = useBuildStore((state) => state.setPaintMode)
   const setPassive = useBuildStore((state) => state.setPassive)
+  const patchPassiveNote = useBuildStore((state) => state.patchPassiveNote)
   const clearPassive = useBuildStore((state) => state.clearPassive)
   const copyTalentToStages = useBuildStore((state) => state.copyTalentToStages)
   const addSticker = useBuildStore((state) => state.addSticker)
   const removeSticker = useBuildStore((state) => state.removeSticker)
   const reorderStickers = useBuildStore((state) => state.reorderStickers)
   const showToast = useBuildStore((state) => state.showToast)
-  const { status, tree, treeError, locale, locales, passiveIds } = useGameData()
+  const { status, tree, treeError, locale, locales, passiveIds, language } = useGameData()
   const resources = useTreeIcons(tree)
   const [hover, setHover] = useState<{ skill: number; x: number; y: number } | null>(null)
   const [focus, setFocus] = useState<WorldRect | null>(null)
   const [query, setQuery] = useState('')
   const [copyOpen, setCopyOpen] = useState(false)
   const [copyTargets, setCopyTargets] = useState<string[]>([])
+  const [detailSkill, setDetailSkill] = useState<number | null>(null)
+  const [sideCard, setSideCard] = useState<'effects' | 'notables'>('effects')
   const [draggingSticker, setDraggingSticker] = useState<string | null>(null)
   const [dropSticker, setDropSticker] = useState<string | null>(null)
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -82,6 +87,32 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
     window.addEventListener('pointerdown', remember, true)
     return () => window.removeEventListener('pointerdown', remember, true)
   }, [])
+
+  // 第三武器组只在决斗者的武器大师升华下开放。
+  const canThird = canUseThirdWeaponSet(doc)
+  // 升华切走后若停留在武器3涂色，退回共用，避免继续往 weapon_set=3 写点。
+  useEffect(() => {
+    if (!canThird && paintMode === 3) {
+      setPaintMode(0)
+    }
+  }, [canThird, paintMode, setPaintMode])
+
+  // 点选方式快捷键：Q 共用 / W 武器1 / E 武器2 / R 武器3（仅武器大师）。只在天赋页激活、焦点不在输入框时生效。
+  useEffect(() => {
+    if (!active) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+      const key = event.key.toLowerCase()
+      if (key === 'q') setPaintMode(0)
+      else if (key === 'w') setPaintMode(1)
+      else if (key === 'e') setPaintMode(2)
+      else if (key === 'r' && canThird) setPaintMode(3)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [active, canThird, setPaintMode])
 
   const classDef = tree?.classes.find((item) => item.name === doc.planner.class)
   const lookup = useMemo(() => lookupFromGame(tree, passiveIds), [tree, passiveIds])
@@ -264,6 +295,19 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
         .filter((node): node is TreeNode => Boolean(node && (node.isNotable || node.isKeystone)))
         .map((node) => presentNode(tree, classDef?.id, ascendancy, node, locale))
     : []
+  const mergedStats = useMemo(
+    () => tree ? collectActiveStats(tree, classDef?.id, ascendancy, allocation, locale) : [],
+    [tree, classDef, ascendancy, allocation, locale],
+  )
+
+  const detailNode = detailSkill != null && tree ? tree.nodes[detailSkill] : undefined
+  const detailShown = detailNode && tree
+    ? presentNode(tree, classDef?.id, ascendancy, detailNode, locale)
+    : undefined
+  const detailPassiveId = detailSkill != null ? lookup.passiveIdBySkill[detailSkill] : undefined
+  const detailEntry = detailPassiveId
+    ? stageEntries(doc, stage.id)?.passives.find((row) => row.id === detailPassiveId)
+    : undefined
 
   return (
     <div className="tab-pane">
@@ -272,20 +316,23 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
           <div className="tree-banner-main">
             <span className="tree-banner-side">
               <b>{stage.name}</b>
-              {classDef ? ` · ${classLabel(classDef.name)}` : ' · 尚未选择角色'}
-              {ascendancy ? ` · ${ascendancyLabel(ascendancy)}` : ''}
+              {classDef ? ` · ${classLabel(classDef.name, language)}` : ' · 尚未选择角色'}
+              {ascendancy ? ` · ${ascendancyLabel(ascendancy, language)}` : ''}
               {startShown?.name ? ` · 起点 ${startShown.name}` : ''}
             </span>
             {points ? (
-              <span className="tree-banner-points">
-                <span className="tree-banner-points-main">天赋 {points.passive} / 升华 {points.ascendancy}</span>
-                <span
-                  className="tree-banner-weapons"
-                  title="含未分组的共用节点：它们在每个武器组里都生效；升华点数单独显示。"
-                >
-                  <span className="weapon-one">武器1 {points.weapon1}</span>
-                  <span className="weapon-two">武器2 {points.weapon2}</span>
-                </span>
+              <span
+                className="tree-banner-points"
+                title={canThird
+                  ? 'g=已点共用点（所有武器组生效），分母为剩余可用点数 124-max(wp)；wp1/2/3=各武器组独占点，上限 24。'
+                  : 'g=已点共用点（所有武器组生效），分母为剩余可用点数 124-max(wp)；wp1/2=各武器组独占点，上限 24。'}
+              >
+                <span className="weapon-shared">{points.shared}/{Math.max(0, 124 - Math.max(points.weaponSet1, points.weaponSet2, canThird ? points.weaponSet3 : 0))}</span>
+                <span className="weapon-one">{points.weaponSet1}/24</span>
+                <span className="weapon-two">{points.weaponSet2}/24</span>
+                {canThird && <span className="weapon-three">{points.weaponSet3}/24</span>}
+                <span className="points-sep">|</span>
+                <span className="points-asc">升华 {points.ascendancy}/8</span>
               </span>
             ) : (
               <span className="tree-banner-points" aria-hidden="true" />
@@ -293,8 +340,6 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
             <span className="tree-banner-side">{`等级 ${stage.level_interval[1]} 大约提供 ${levelPoints} 点（不含任务点）`}</span>
           </div>
           <span className="tree-export">
-            <button type="button" className="btn-mini" onClick={() => exportImage('allocated')}>导出已分配图</button>
-            <button type="button" className="btn-mini" onClick={() => exportImage('full')}>导出整树图</button>
             <button
               type="button"
               className="btn-mini"
@@ -306,6 +351,8 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
             >
               复制至阶段
             </button>
+            <button type="button" className="btn-mini" onClick={() => exportImage('allocated')}>导出已分配图</button>
+            <button type="button" className="btn-mini" onClick={() => exportImage('full')}>导出整树图</button>
           </span>
         </div>
       </InfoBanner>
@@ -319,7 +366,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
       ) : scene ? (
         <div className="tree-layout">
           <div className="tree-host" ref={hostRef}>
-            <MasteryBackdrop scene={scene} viewport={mirrorViewport} activeAscendancy={ascendancy || undefined} />
+            <MasteryBackdrop scene={scene} viewport={mirrorViewport} />
             <TreeView
               scene={scene}
               resources={resources}
@@ -364,7 +411,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
                   lines.push(`id: ${passiveId ?? '(无)'}`)
                   lines.push(`skill: ${skill}`)
                   if (shown.ascendancyName) {
-                    lines.push(`升华: ${ascendancyLabel(shown.ascendancyName)}`)
+                    lines.push(`升华: ${ascendancyLabel(shown.ascendancyName, language)}`)
                   }
                   void copyText(lines.join('\n')).then((ok) => {
                     showToast(
@@ -383,6 +430,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
                   toggleNode(tree, classDef, ascendancy, allocation, skill, paintMode),
                 )
               }}
+              onNodeDoubleClick={(skill) => setDetailSkill(skill)}
               style={{ width: '100%', height: '100%', background: 'transparent' }}
             />
             {mirrorViewport && stage.stickers?.length ? (
@@ -399,34 +447,43 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
               <div className="tree-tip" style={{ left: hover.x + 14, top: hover.y + 14 }}>
                 <b>{hoverShown.name || `节点 ${hoverShown.skill}`}</b>
                 {hoverShown.stats.map((line, index) => <div key={`${hoverShown.skill}:${index}`} className="stat-line">{line}</div>)}
-                {hoverShown.ascendancyName ? <p>{ascendancyLabel(hoverShown.ascendancyName)}</p> : null}
+                {hoverShown.ascendancyName ? <p>{ascendancyLabel(hoverShown.ascendancyName, language)}</p> : null}
                 {allocation.weaponSets[hoverShown.skill] ? (
-                  <p>武器组 {allocation.weaponSets[hoverShown.skill] === 1 ? 'I' : 'II'}</p>
+                  <p>武器组 {(['', 'I', 'II', 'III'][allocation.weaponSets[hoverShown.skill]] ?? '')}</p>
                 ) : null}
               </div>
             ) : null}
+            <div className="tree-mode-bar">
+              <span>点选方式</span>
+              <div className="paint-mode-group" role="group" aria-label="点选方式">
+                {([
+                  [0, '共用', 'Q'],
+                  [1, '武器1', 'W'],
+                  [2, '武器2', 'E'],
+                  ...(canThird ? [[3, '武器3', 'R']] as const : []),
+                ] as const).map(([mode, label, key]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`mode-${mode}${paintMode === mode ? ' active' : ''}`}
+                    aria-pressed={paintMode === mode}
+                    title={`${label}（${key}）`}
+                    onClick={() => setPaintMode(mode)}
+                  >
+                    {label}
+                    <kbd>{key}</kbd>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
           <div className="tree-side">
             <div className="side-pad">
               <ClassSwitch variant="stack" />
-              <div className="radio-group" role="radiogroup" aria-label="点选方式">
-                {([
-                  [0, '共用'],
-                  [1, '武器组 I'],
-                  [2, '武器组 II'],
-                ] as const).map(([mode, label]) => (
-                  <label key={mode}>
-                    <input
-                      type="radio"
-                      name="paint-mode"
-                      checked={paintMode === mode}
-                      onChange={() => setPaintMode(mode as PaintMode)}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-              <Hint>升华节点不受武器组影响。普通节点用当前方式点亮。</Hint>
+              <Hint>
+                升华节点不受武器组影响。普通节点用当前方式点亮（Q 共用 / W 武器1 / E 武器2{canThird ? ' / R 武器3' : ''}）。
+                {canThird ? '武器3 是决斗者·武器大师的第三武器组。' : ''}
+              </Hint>
               <Hint>按住 Shift 点击节点：复制名称和编号到剪贴板，不改变点亮状态。</Hint>
               <div style={{ height: 10 }} />
               <input
@@ -447,7 +504,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
                       {node.name}
                       <div className="sub">
                         {node.isKeystone ? '核心' : node.isNotable ? '要点' : '小点'}
-                        {node.ascendancyName ? ` · ${ascendancyLabel(node.ascendancyName)}` : ''}
+                        {node.ascendancyName ? ` · ${ascendancyLabel(node.ascendancyName, language)}` : ''}
                       </div>
                     </span>
                   </button>
@@ -498,28 +555,72 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
                   </div>
                 )
               })}
-              <div className="panel-title" style={{ margin: '12px -12px 8px' }}>已点要点 / 核心</div>
-              {notables.length === 0 ? <p className="empty-note">还没有要点或核心。</p> : null}
-              {notables.map((node) => (
-                <div key={node.skill} className="array-row">
-                  <span style={{ flex: 1 }}>{node.name}</span>
-                  <button
-                    type="button"
-                    className="del-btn"
-                    onClick={() => {
-                      if (!classDef) {
-                        return
-                      }
-                      setPassive(
-                        stage.id,
-                        toggleNode(tree, classDef, ascendancy, allocation, node.skill, 0),
-                      )
-                    }}
-                  >
-                    取消
-                  </button>
+              <div className="side-card-tabs" role="tablist" aria-label="天赋信息">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sideCard === 'effects'}
+                  className={sideCard === 'effects' ? 'active' : ''}
+                  onClick={() => setSideCard('effects')}
+                >
+                  天赋效果
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sideCard === 'notables'}
+                  className={sideCard === 'notables' ? 'active' : ''}
+                  onClick={() => setSideCard('notables')}
+                >
+                  要点 / 核心
+                </button>
+              </div>
+              {sideCard === 'effects' ? (
+                <div className="side-card-body stat-summary" role="tabpanel">
+                  {mergedStats.length === 0 ? <p className="empty-note">还没有已激活的天赋效果。</p> : null}
+                  {mergedStats.map((stat) => (
+                    <div
+                      key={stat.key}
+                      className="merged-stat"
+                      title={`来源：${[...new Set(stat.sources.map((source) => source.name))].join('、') || '未知'}`}
+                    >
+                      <span className="merged-stat-text">{stat.text}</span>
+                      {stat.count > 1 ? <span className="merged-stat-count">{stat.count} 处</span> : null}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              ) : (
+                <div className="side-card-body" role="tabpanel">
+                  {notables.length === 0 ? <p className="empty-note">还没有要点或核心。</p> : null}
+                  {notables.map((node) => (
+                    <div key={node.skill} className="array-row">
+                      <span style={{ flex: 1 }}>{node.name}</span>
+                      <button
+                        type="button"
+                        className="btn-mini"
+                        onClick={() => focusRect(around(node.x, node.y))}
+                      >
+                        定位
+                      </button>
+                      <button
+                        type="button"
+                        className="del-btn"
+                        onClick={() => {
+                          if (!classDef) {
+                            return
+                          }
+                          setPassive(
+                            stage.id,
+                            toggleNode(tree, classDef, ascendancy, allocation, node.skill, 0),
+                          )
+                        }}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
               <button type="button" className="btn" onClick={() => clearPassive(stage.id)}>清空本阶段天赋</button>
               <Hint>只清空当前阶段，其他阶段的天赋不动。</Hint>
             </div>
@@ -569,6 +670,53 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
           ))}
         </div>
         <Hint>会替换目标阶段的天赋分配与顺序标签；技能、装备、阶段名称和等级区间不变。</Hint>
+      </Modal>
+      <Modal
+        open={detailSkill != null}
+        title="节点详情"
+        onClose={() => setDetailSkill(null)}
+        footer={(
+          <button type="button" className="btn" onClick={() => setDetailSkill(null)}>关闭</button>
+        )}
+      >
+        {detailShown ? (
+          <div className="node-detail">
+            <div className="node-detail-name">{detailShown.name || `节点 ${detailSkill}`}</div>
+            {detailShown.stats.length ? (
+              <div className="node-detail-stats">
+                {detailShown.stats.map((line, index) => (
+                  <div key={`${detailSkill}:${index}`} className="stat-line">{line}</div>
+                ))}
+              </div>
+            ) : <p className="meta">这个节点没有效果词缀。</p>}
+            <dl className="node-detail-meta">
+              <dt>编号</dt><dd>{detailPassiveId ?? '（无）'}</dd>
+              <dt>skill</dt><dd>{detailSkill}</dd>
+              {detailShown.ascendancyName ? (
+                <><dt>升华</dt><dd>{ascendancyLabel(detailShown.ascendancyName, language)}</dd></>
+              ) : null}
+              {detailEntry?.weapon_set ? (
+                <><dt>武器组</dt><dd>{['', 'I', 'II', 'III'][detailEntry.weapon_set]}</dd></>
+              ) : null}
+            </dl>
+            <label className="node-detail-note">
+              <span>我的选择 / 备注</span>
+              <textarea
+                rows={3}
+                value={detailEntry?.additional_text ?? ''}
+                placeholder={'例如：剧情奖励选了冰冷抗性；仅本工具记录，不写入游戏 Build'}
+                disabled={!detailEntry}
+                onChange={(event) => {
+                  if (detailPassiveId) {
+                    patchPassiveNote(detailPassiveId, event.target.value)
+                  }
+                }}
+              />
+            </label>
+            {!detailEntry ? <Hint>先单击点亮这个节点，才能为它记录选择。</Hint> : null}
+            <Hint>双击节点打开本面板；单击仍是点亮或取消。</Hint>
+          </div>
+        ) : null}
       </Modal>
     </div>
   )

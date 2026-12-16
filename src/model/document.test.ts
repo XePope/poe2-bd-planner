@@ -10,6 +10,7 @@ import {
   moveSkill,
   moveSupport,
   normalizeDocument,
+  patchPassiveNote,
   patchSupport,
   removeSticker,
   reorderStickers,
@@ -17,7 +18,7 @@ import {
   serializeBuild,
   stageEntries,
 } from './document'
-import { EQUIPMENT_SLOTS, slotById, slotShown } from './slots'
+import { canUseThirdWeaponSet, EQUIPMENT_SLOTS, slotById, slotShown } from './slots'
 
 describe('normalizeDocument', () => {
   it('接受官方形状的默认文档', () => {
@@ -53,20 +54,43 @@ describe('normalizeDocument', () => {
     })
     expect(EQUIPMENT_SLOTS.map((slot) => slot.inventoryId)).toContain('Helm1')
     expect(EQUIPMENT_SLOTS.map((slot) => slot.inventoryId).filter(Boolean)).toEqual([
-      'Weapon2', 'Weapon1', 'Offhand1', 'Offhand2',
+      'Weapon2', 'Weapon3', 'Weapon1', 'Offhand1', 'Offhand2', 'Offhand3',
       'Helm1', 'BodyArmour1', 'Belt1',
       'Ring1', 'Gloves1', 'Amulet1', 'Ring3', 'Ring2', 'Boots1',
       'Flask1',
     ])
   })
 
-  it('第三枚戒指只在女猎的仪祭师下出现', () => {
+  it('第三枚戒指只在女猎手的仪祭师下出现', () => {
     const ring = slotById('ring3')
     expect(ring?.inventoryId).toBe('Ring3')
     expect(slotShown(ring!, { planner: { class: 'Huntress' }, ascendancy: 'Huntress3' })).toBe(true)
     expect(slotShown(ring!, { planner: { class: 'Huntress' }, ascendancy: 'Huntress1' })).toBe(false)
     expect(slotShown(ring!, { planner: { class: 'Monk' }, ascendancy: 'Huntress3' })).toBe(false)
     expect(slotShown(slotById('ring1')!, { planner: { class: 'Monk' } })).toBe(true)
+  })
+
+  it('武器 III 与副手 III 只在决斗者的武器大师下出现', () => {
+    const weapon3 = slotById('weapon3')
+    const offhand3 = slotById('offhand3')
+    expect(weapon3?.inventoryId).toBe('Weapon3')
+    expect(offhand3?.inventoryId).toBe('Offhand3')
+    const master = { planner: { class: 'Duelist' }, ascendancy: 'Duelist1' }
+    expect(slotShown(weapon3!, master)).toBe(true)
+    expect(slotShown(offhand3!, master)).toBe(true)
+    expect(slotShown(weapon3!, { planner: { class: 'Duelist' }, ascendancy: 'Duelist2' })).toBe(false)
+    expect(slotShown(weapon3!, { planner: { class: 'Monk' }, ascendancy: 'Duelist1' })).toBe(false)
+    expect(canUseThirdWeaponSet({ planner: { class: 'Duelist' }, ascendancy: 'Duelist1' })).toBe(true)
+    expect(canUseThirdWeaponSet({ planner: { class: 'Duelist' }, ascendancy: 'Duelist2' })).toBe(false)
+  })
+
+  it('右侧药剂与三枚饰品只作占位，不可写入', () => {
+    for (const id of ['flask2', 'charm1', 'charm2', 'charm3']) {
+      const slot = slotById(id)!
+      expect(slot.placeholder).toBe(true)
+      expect(slot.inventoryId).toBe('')
+    }
+    expect(slotById('flask1')?.placeholder).toBeUndefined()
   })
 
   it('拒绝不是 Build 的文件', () => {
@@ -302,6 +326,22 @@ describe('跨阶段共用天赋导出', () => {
     expect(stageEntries(restored, second.id)?.passives[0].weapon_set).toBe(2)
     expect(restored.passives.every((row) => !row.planner_shared_weapon_sets)).toBe(true)
   })
+
+  it('武器组 III 在跨阶段合并与还原中完整保留', () => {
+    const doc = createDefaultDocument()
+    const [early, late] = doc.planner.stages
+    doc.passives.push(
+      { id, planner_stage_id: early.id, level_interval: early.level_interval, weapon_set: 1 },
+      { id, planner_stage_id: late.id, level_interval: late.level_interval, weapon_set: 3 },
+    )
+    const file = serializeBuild(doc) as { passives: Array<Record<string, unknown>> }
+    expect(file.passives).toHaveLength(1)
+    expect(file.passives[0].planner_shared_weapon_sets).toEqual({ [early.id]: 1, [late.id]: 3 })
+    const restored = normalizeDocument(serializeBuild(doc))
+    const [first, second] = restored.planner.stages
+    expect(stageEntries(restored, first.id)?.passives[0].weapon_set).toBe(1)
+    expect(stageEntries(restored, second.id)?.passives[0].weapon_set).toBe(3)
+  })
 })
 
 describe('辅助宝石槽位替换', () => {
@@ -468,5 +508,53 @@ describe('天赋标签贴排序', () => {
     removeSticker(doc, stageId, ids[0])
     const stickers = doc.planner.stages[0].stickers ?? []
     expect(stickers.map((sticker) => sticker.passive_id)).toEqual(['B', 'C'])
+  })
+})
+
+describe('天赋选择备注', () => {
+  const id = 'QuestFlagRewardPassiveCroneDropUsed'
+
+  function docWithNote() {
+    const doc = createDefaultDocument()
+    const [early, late] = doc.planner.stages
+    doc.passives.push(
+      {
+        id,
+        planner_stage_id: early.id,
+        level_interval: [...early.level_interval] as [number, number],
+      },
+      {
+        id,
+        planner_stage_id: late.id,
+        level_interval: [...late.level_interval] as [number, number],
+      },
+    )
+    return { doc, early, late }
+  }
+
+  it('写入备注后各阶段都看得到，导出再打开仍保留', () => {
+    const { doc } = docWithNote()
+    patchPassiveNote(doc, id, '  剧情选了冰冷抗性  ')
+    expect(doc.passives.every((row) => row.additional_text === '剧情选了冰冷抗性')).toBe(true)
+
+    const file = serializeBuild(doc) as { passives: Array<Record<string, unknown>> }
+    expect(file.passives[0].additional_text).toBe('剧情选了冰冷抗性')
+    const restored = normalizeDocument(serializeBuild(doc))
+    expect(restored.passives.every((row) => row.additional_text === '剧情选了冰冷抗性')).toBe(true)
+  })
+
+  it('清空备注会删除字段，不留空字符串', () => {
+    const { doc } = docWithNote()
+    patchPassiveNote(doc, id, '先写上')
+    patchPassiveNote(doc, id, '   ')
+    expect(doc.passives.every((row) => row.additional_text === undefined)).toBe(true)
+    const file = serializeBuild(doc) as { passives: Array<Record<string, unknown>> }
+    expect(file.passives[0].additional_text).toBeUndefined()
+  })
+
+  it('不存在的编号不改动任何记录', () => {
+    const { doc } = docWithNote()
+    patchPassiveNote(doc, 'not-a-node', 'x')
+    expect(doc.passives.every((row) => row.additional_text === undefined)).toBe(true)
   })
 })

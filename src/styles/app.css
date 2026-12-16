@@ -12,6 +12,7 @@
   --tree-side-width: 300px;
   --weapon-one: #e05252;
   --weapon-two: #4fbf7a;
+  --weapon-three: #a855f7;
 }
 
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #4a4d55 var(--panel2); }
@@ -190,25 +191,20 @@ nav.tabs .tab-btn.active .count { background: var(--accent); color: #fff; }
 .tree-banner-main > .tree-banner-side:last-child { text-align: right; }
 .tree-banner-points {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 1px;
+  gap: 8px;
   line-height: 1.2;
   white-space: nowrap;
+  font-size: 12px;
 }
-.tree-banner-points-main { display: flex; align-items: center; }
-.tree-banner-points-main::before,
-.tree-banner-points-main::after {
-  content: '·';
-  margin: 0 6px;
-  color: var(--muted);
-}
-.tree-banner-weapons { display: flex; align-items: center; gap: 10px; font-size: 11px; }
-.tree-banner-weapons .weapon-one { color: var(--weapon-one); }
-.tree-banner-weapons .weapon-two { color: var(--weapon-two); }
-.tree-banner-points:empty::before,
-.tree-banner-points:empty::after { content: none; }
+.tree-banner-points .weapon-shared { color: var(--muted); }
+.tree-banner-points .weapon-one { color: var(--weapon-one); }
+.tree-banner-points .weapon-two { color: var(--weapon-two); }
+.tree-banner-points .weapon-three { color: var(--weapon-three); }
+.tree-banner-points .points-sep { color: var(--muted); }
+.tree-banner-points .points-asc { color: var(--text); }
 .tree-export { display: flex; justify-content: flex-end; gap: 6px; }
 .copy-targets { display: grid; gap: 8px; margin: 10px 0; }
 .copy-targets label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
@@ -335,15 +331,41 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .inline-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
-.radio-group { display: inline-flex; gap: 14px; align-items: center; flex-wrap: wrap; }
-.radio-group label {
+.paint-mode-group {
   display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  color: var(--text);
-  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--panel2);
 }
-.radio-group input { width: auto; accent-color: var(--accent2); }
+.paint-mode-group button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.paint-mode-group button + button { border-left: 1px solid var(--border); }
+.paint-mode-group button:hover { color: var(--text); }
+.paint-mode-group button.mode-1 { color: var(--weapon-one); }
+.paint-mode-group button.mode-2 { color: var(--weapon-two); }
+.paint-mode-group button.mode-3 { color: var(--weapon-three); }
+.paint-mode-group button.active { background: var(--accent); color: #fff; }
+.paint-mode-group button.mode-3.active { background: var(--weapon-three); color: #fff; }
+.paint-mode-group kbd {
+  font: inherit;
+  font-size: 10px;
+  opacity: 0.75;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 4px;
+  line-height: 1.4;
+}
 
 .array-row {
   display: flex;
@@ -422,6 +444,48 @@ details.advanced summary:hover { color: var(--text); }
 .tree-tip b { display: block; margin-bottom: 4px; }
 .tree-tip p { margin: 0; color: var(--muted); font-size: 12px; }
 .stat-line { font-size: 12px; color: var(--text); }
+
+/* 武器组切换按钮浮在天赋画布顶部居中，避免第三组把右侧栏挤爆。 */
+.tree-mode-bar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  z-index: 8;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 20px);
+  padding: 5px 8px 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(26, 27, 30, 0.92);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.tree-mode-bar .paint-mode-group {
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+}
+.tree-mode-bar .paint-mode-group button { padding: 4px 10px; }
+
+/* 节点详情面板：双击天赋节点打开，记录剧情奖励等手动选择。 */
+.node-detail-name { font-size: 15px; font-weight: 600; margin-bottom: 8px; }
+.node-detail-stats { margin-bottom: 10px; }
+.node-detail-meta {
+  display: grid; grid-template-columns: 72px 1fr; gap: 4px 10px;
+  margin: 0 0 12px; padding: 10px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.node-detail-meta dt { color: var(--muted); }
+.node-detail-meta dd { margin: 0; color: var(--text); word-break: break-all; }
+.node-detail-note { display: block; }
+.node-detail-note > span { display: block; margin-bottom: 6px; font-size: 13px; }
+.node-detail-note textarea { width: 100%; box-sizing: border-box; resize: vertical; }
 
 /* 天赋标签贴 */
 /* 贴纸只在画布里活动：超出宿主就裁掉，别压到右侧操作面板。 */
@@ -750,6 +814,37 @@ details.advanced summary:hover { color: var(--text); }
 }
 @keyframes boot-spin { to { transform: rotate(360deg); } }
 .side-pad { padding: 12px; }
+.side-card-tabs {
+  display: flex;
+  margin: 12px -12px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel2);
+}
+.side-card-tabs button {
+  flex: 1;
+  padding: 7px 4px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+.side-card-tabs button.active {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+.side-card-body { padding-top: 8px; }
+.merged-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 12px;
+  line-height: 1.45;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+.merged-stat-text { flex: 1; min-width: 0; white-space: pre-line; }
+.merged-stat-count { flex: 0 0 auto; color: var(--muted); font-size: 11px; }
 
 .equip-layout {
   flex: 1;
@@ -787,6 +882,8 @@ details.advanced summary:hover { color: var(--text); }
   text-align: center;
 }
 .doll-slot.weapon-idle { left: 9px; top: 30px; width: 54px; height: 108px; border-color: #3d5f8a; }
+/* 武器 III（武器大师）：武器 II 正下方，同等大小，紫色。 */
+.doll-slot.weapon-third { left: 9px; top: 146px; width: 54px; height: 108px; border-color: #8b5cf6; }
 .doll-slot.weapon-live { left: 75px; top: 32px; width: 108px; height: 222px; border-color: #8a4a4a; }
 .doll-slot.ring-left { left: 215px; top: 204px; width: 54px; height: 54px; }
 .doll-slot.gloves { left: 161px; top: 277px; width: 108px; height: 108px; }
@@ -804,7 +901,12 @@ details.advanced summary:hover { color: var(--text); }
 .doll-slot.flask-right { left: 473px; top: 403px; width: 54px; height: 108px; }
 .doll-slot.offhand-live { left: 533px; top: 32px; width: 108px; height: 222px; border-color: #8a4a4a; }
 .doll-slot.offhand-idle { left: 652px; top: 30px; width: 54px; height: 108px; border-color: #3d5f8a; }
+/* 副手 III（武器大师）：副手 II 正下方，同等大小，紫色。 */
+.doll-slot.offhand-third { left: 652px; top: 146px; width: 54px; height: 108px; border-color: #8b5cf6; }
 .doll-slot:hover { border-color: var(--accent); }
+/* 占位槽只对照角色栏，不可点击激活。 */
+.doll-slot.placeholder { cursor: default; opacity: 0.55; }
+.doll-slot.placeholder:hover { border-color: #3a3d44; }
 .doll-slot.active {
   border-color: var(--accent);
   background: rgba(88, 101, 242, 0.16);
@@ -821,4 +923,12 @@ details.advanced summary:hover { color: var(--text); }
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
+}
+
+/* 窗口较窄时压缩顶部工具条，四个武器组也留在一行内。 */
+@media (max-width: 760px) {
+  .tree-mode-bar { gap: 4px; padding: 4px 6px; }
+  .tree-mode-bar > span { display: none; }
+  .tree-mode-bar .paint-mode-group button { padding: 4px 7px; }
+  .tree-mode-bar kbd { display: none; }
 }

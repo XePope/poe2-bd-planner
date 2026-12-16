@@ -4,12 +4,12 @@
 
 ## 1. 一手资料的四类来源
 
-国际服客户端（`Content.ggpk`）和国服客户端（WeGame 库内的 `Bundles2`）的初始路径都配置在 `scripts/ggpk-path.mjs`，换机器或重装时只改这个文件。本文档一律用「国际服客户端」和「国服客户端」代称，不写本机路径。
+数据蓝本是国际服客户端（`Content.ggpk`），简体名另取国服客户端。国际服与国服位置、以及国服开关 `CN_ENABLED` 都登记在 `scripts/ggpk-path.mjs`，换机器或重装时只改这个文件；国服未同步时把 `CN_ENABLED` 置 false，简体抽取整体跳过。本文档不写本机路径。
 
 | 资料 | GGPK 内路径 | 用途 |
 |---|---|---|
 | 布局 | `Metadata/PassiveSkillGraph.psg` | 分组中心、节点 orbit/orbitIndex、连线、职业起点 |
-| 语义 | `data/balance/*.datc64` | 天赋、职业、升华、宝石、属性、物品等表 |
+| 语义 | `data/balance/*.datc64` | 天赋、职业、升华、宝石、属性、物品等表；职业与升华的简/繁本地化名取 `data/balance/{simplified,traditional} chinese/{characters,ascendancy}.datc64` |
 | 文案 | `data/statdescriptions/*.csd` | 天赋与属性效果描述的模板 |
 | 美术 | `Art/2DArt/...`、`Art/2DItems/...`、`Art/Textures/...` 下的 DDS | 天赋图标、宝石图标、中心立绘、金环、专精底板 |
 
@@ -23,8 +23,9 @@ dat 表的列定义来自 `https://github.com/poe-tool-dev/dat-schema` 的 `sche
 |---|---|---|---|---|
 | `scripts/extract.mjs` | `npm run extract` | GGPK | `data/passive-tree.json`、`data/manifest.json` | 已有且大于 1 MB 则跳过；`--force` 重跑 |
 | `scripts/build-tree-from-ggpk.mjs` | 由 extract 调用，也可直接 `node scripts/...` | GGPK 的 `.psg` 与 dat 表、CSD、schema | `data/passive-tree.json` | 先写 `.tmp` 再替换 |
-| `scripts/build-official-locale.mjs` | `npm run locale` | 国服与国际服客户端 | `data/passive-tree.zh-Hans.json`、`data/passive-tree.zh-Hant.json`、`.cache/official-locale/` | `.cache/official-locale/progress.json` 记断点 |
-| `scripts/build-gem-catalog.mjs` | `npm run gems` | 国服与国际服客户端 | `data/gems.json`、`.cache/gem-catalog/` | `.cache/gem-catalog/progress.json` 记断点 |
+| `scripts/build-official-locale.mjs` | `npm run locale` | 国际服 + 国服客户端 | `data/passive-tree.zh-Hant.json`、`data/labels.json`、`data/locale-missing.json`、`.cache/official-locale/` | `.cache/official-locale/progress.json` 记断点 |
+| `scripts/fetch-locale-overrides.mjs` | `npm run locale:overrides`，也由 `locale` 自动调用 | `data/locale-missing.json`、poe2db.tw 繁中页面 | `data/locale-overrides.json` | 已收录条目不重抓；`--force` 全部重抓 |
+| `scripts/build-gem-catalog.mjs` | `npm run gems` | 国际服客户端 | `data/gems.json`、`.cache/gem-catalog/` | `.cache/gem-catalog/progress.json` 记断点 |
 | `scripts/build-static-cache.mjs` | `npm run cache` | 天赋树、中文、宝石目录、manifest | `src/generated/game-cache.json` | 输出比所有输入新则跳过 |
 | `scripts/cache-icons.mjs` | `npm run icons` | 天赋树与宝石目录里的图标路径 | `data/icons/**/*.png` | 已存在则跳过；8 并发 |
 | `scripts/build-node-frames.mjs` | `npm run frames` | GGPK 的节点边框 DDS | `data/icons/official/frame/*.png` | 已存在则跳过；`--force` 重提取 |
@@ -104,7 +105,7 @@ opened.close()
 | 半径 | 82 | 164 | 334 | 488 | 657 | 839 | 250 | 1076 | 1320 |
 | 槽位 | 12 | 24 | 24 | 72 | 72 | 72 | 24 | 72 | 144 |
 
-节点世界坐标：`x = cx + r·sin(θ)`，`y = cy - r·cos(θ)`，`θ = 2π·orbitIndex/槽位数`；`orbit=0` 时取 group 中心。连线的弧心由两端点和 orbit 半径求圆心两个解，取离两端中点较远的那个。
+节点世界坐标：`x = cx + r·sin(θ)`，`y = cy - r·cos(θ)`，`θ = 2π·orbitIndex/槽位数`；`orbit=0` 时取 group 中心。连线分三类：`tail` 带 orbit 的边用 `.psg` 的符号定弯向（`side = -sign(tail)`），由两端点和该 orbit 半径求弧心；`tail` 无 orbit 且两端同 group、同 orbit 的边沿该 orbit 走短弧，弯向由 `(orbitIndexA - orbitIndexB + 槽位数) % 槽位数` 是否小于半数槽位决定；其余边画直线。弧心直接写进边的 `orbitX/orbitY`，渲染时不再猜测弯向。
 
 ### 4.3 语义映射
 
@@ -113,15 +114,17 @@ opened.close()
 - 专精节点的 `activeEffectImage` 走 `PassiveSkills.MasteryGroup → PassiveSkillMasteryGroups.Art → PassiveSkillTreeMasteryArt.ActiveEffectImage`，写成带 `.png` 的 `Art/...` 路径；tree-core 据此生成 `scene.masteryEffects` 与点亮标记。`.psg` 是纯数字布局，不含路径字符串。
 - CSD 模板里的字面 `\n` 要换成真实换行；效果块由 `buildStatIndex` + `renderBlock` 按 stat id 和值渲染。
 - 未实装的升华占位节点不渲染：名字含 `[DNT` 的行，以及 Name 与 Stats 皆空的行（升华盘的预留空壳），在组装时整条剔除——节点、group 成员、连线、其他节点的 in/out 引用一并清掉。涂油节点（如 Growing Peril）有名字和 stats，不受影响。升华表里名字带 `[DNT-UNUSED]` 的整行剔除。按 id 过滤会漏掉占位行。
-- 升华偏移由极坐标转笛卡尔：`offsetX = -v·sin(angle°)`，`offsetY = v·cos(angle°)`。
+- 升华偏移由极坐标转笛卡尔：`offsetX = -v·sin(angle°)`，`offsetY = v·cos(angle°)`。`Ascendancy.BaseAscendancy` 指向被替代升华的 row，写成 `replaces`（内部 Id），否则 tree-core 会因找不到起点丢掉这个升华；Abyssal Lich 玩在 Lich 的盘上。
+- 职业 / 升华的节点显示覆盖来自 `ClassPassiveSkillOverrides`（`CharacterToOverrideFor`）与 `AscendancyPassiveSkillOverrides`（`AscendancyToOverrideFor`）：`SkillToOverride` 是基础节点 row，`Override` 是显示用节点 row，都按 `PassiveSkillGraphId` 换成数字 skill。写入 `classes[].overridePairs` / `ascendancies[].overridePairs`；覆盖行不在 `.psg` 布局里，要作为无 `group`、无坐标的「仅展示」节点写进 `nodes`，否则 tree-core 查不到目标，切职业 / 升华时名称、图标不会变。只保留基础节点在布局内的覆盖项。
 - `skillOverrides` 只取三个属性节点的 graphId；`jewelSlots` 取全表所有 `IsJewelSocket` 的 graphId，包括不在主树上的升华槽位。
 
 产出结构与 GGG 官方 `data.json` 兼容，直接交给 `normalizeGggTree`。版本更新后如形状变化，按第 3 节骨架读 `.psg`，看解析是否耗尽文件，再逐步核对节点、flags、连线数量。
 
 ## 5. 中文、宝石、图标与立绘
 
-- **中文**：国服 `data/balance/simplified chinese/passiveskills.datc64` 给简体名称，国际服 `traditional chinese` 给繁体名称；效果描述读各自 CSD 的 `Simplified Chinese` / `Traditional Chinese` 段。两套用词不同，不互相转换。
-- **宝石**：id 用 `BaseItemTypes.Id`；是否宝石由国服 `SkillGems` 决定；种类来自 `GemType`，切割分类与等阶来自 `CraftingTypes`、`CraftingLevel`，分类名来自 `SkillCraftingData`；图标路径走 `BaseItemTypes.ItemVisualIdentity → ItemVisualIdentity.DDSFile`。占位名匹配 `[DNT`、`Coming Soon`、`Playtest`、`Removed Skill` 的行会跳过。
+- **中文**：简体名字取国服 `data/balance/simplified chinese/passiveskills.datc64`，繁体名字取国际服 `data/balance/traditional chinese/passiveskills.datc64`；效果描述读各自客户端 CSD 的 `Simplified Chinese` / `Traditional Chinese` 段。国服关闭时只收繁体。
+- **繁中缺译补全**：繁中表里 `Name` 与英文名相同或不含汉字的行是客户端未翻译，`npm run locale` 会把它们写进 `data/locale-missing.json`，再从 poe2db.tw 的 `tw/<英文名以下划线连接>` 页面取 `<title>` 里的繁中名，按节点 `id` 与 `skill` 双重校验后写入 `data/locale-overrides.json`，并合并进繁体语言包。已收录条目不重复请求；抓取失败只警告、不中断构建，界面保持英文。离线构建用 `npm run locale -- --no-fetch`，之后可单独跑 `npm run locale:overrides` 再重跑 `locale`。目前补全的 7 条都是剧情奖励节点（如 `Tattoo of Ngamahu` → 拿瑪乎的刺青）。这个链路只补名称，不补效果描述；描述仍以客户端 CSD 为准。
+- **宝石**：id 用 `BaseItemTypes.Id`；是否宝石由国际服 `SkillGems` 决定；种类来自 `GemType`，切割分类与等阶来自 `CraftingTypes`、`CraftingLevel`，分类名来自 `SkillCraftingData`；图标路径走 `BaseItemTypes.ItemVisualIdentity → ItemVisualIdentity.DDSFile`。占位名匹配 `[DNT`、`Coming Soon`、`Playtest`、`Removed Skill` 的行会跳过。简体名取国服 `simplified chinese` 表、繁体名取国际服 `traditional chinese` 表；国服与国际服行数不同，简体按内容 Id 对齐而不是行号，缺译文退回英文。
 - **图标**：从天赋树和宝石目录收集所有 `Art/...` 路径，替换扩展名为 `.dds`，解码成 PNG 写入 `data/icons`。`data/icons/Art` 下的 webp 只在图标重建时清理，不碰 `data/icons/centre`。
 - **节点外框**：24 种外框的 key 与 tree-react 的 `frameKeyFor` 一致，每张是独立 DDS，落在 `Art/Textures/Interface/2D/2DArt/UIImages/InGame/` 下，文件名是 `passiveskillscreen` 加节点类别与状态。dat 里的 `Art/2DArt/UIImages/InGame/` 路径同样要补上 `Textures/Interface/2D` 才是 bundle 内的实际路径。解出后按 key 写成 PNG 到 `data/icons/official/frame/`。
 - **专精底板**：dat 里的路径是 `Art/2DArt/UIImages/InGame/PassiveMastery/MasteryBackgroundGraphic/*Pattern`，Bundles2 内实际路径多一段 `Textures/Interface/2D`，即 `Art/Textures/Interface/2D/2DArt/...`。图案是点亮态光晕（784×776，带 alpha），解码成 PNG 按 dat 路径写回图标缓存。屏幕与导出共用 `src/model/masteryArt.ts` 的绘制，按 `scene.masteryEffects[].active` 取透明度。
@@ -130,9 +133,10 @@ opened.close()
 ## 6. 版本更新流程
 
 1. 更新本机客户端，按实际安装位置填写 `scripts/ggpk-path.mjs` 里的初始路径。
-2. 先探测再构建：按第 3 节骨架确认客户端可读、`.psg` 能解析到文件末尾。
-3. 在项目根目录执行 `npm run build -- --force`。它按第 2 节顺序重做全部数据，进度写在 `.cache/package-release/progress.json`；中途失败修好后直接再跑 `npm run build`，从失败那步继续。
-4. 核对产物：用临时探测脚本读出的 group/node/edge 数对照缓存；`npm test -- --run` 与 `node node_modules/typescript/lib/tsc.js -b` 应通过；浏览器打开 `http://127.0.0.1:5174/` 看天赋页与中心立绘。
-5. 只在需要交付桌面版时执行 `npm run build:exe`。日常迭代不主动打包，避免版本分裂。
+2. 更新 `scripts/extract.mjs` 里的 `treeVersion`，并替换 `.cache/official-locale/schema.min.json`：游戏版本升级会给 dat 表追加列，旧 schema 的行宽校验会直接失败；schema 只会在文件缺失时下载。
+3. 先探测再构建：按第 3 节骨架确认客户端可读、`.psg` 能解析到文件末尾。
+4. 在项目根目录执行 `npm run build -- --force`。它按第 2 节顺序重做全部数据，进度写在 `.cache/package-release/progress.json`；中途失败修好后直接再跑 `npm run build`，从失败那步继续。客户端新增未翻译节点时，`locale` 会自动抓取繁中译名并写进 `data/locale-overrides.json`；这个文件要随源码提交。
+5. 核对产物：用临时探测脚本读出的 group/node/edge 数对照缓存；`npm test -- --run` 与 `node node_modules/typescript/lib/tsc.js -b` 应通过；浏览器打开 `http://127.0.0.1:5174/` 看天赋页与中心立绘。
+6. 只在需要交付桌面版时执行 `npm run build:exe`。日常迭代不主动打包，避免版本分裂。
 
 单独重做一段时用第 2 节对应命令，注意顺序依赖：`locale` 产出 schema 供 `extract` 使用，`extract` 产出天赋树供 `cache`、`icons`、`centre` 使用，并写入专精节点的 `activeEffectImage` 供前端绘制；`gems` 供 `cache`、`icons` 使用。`frames`、`mastery` 只读 GGPK，不依赖其他步骤。

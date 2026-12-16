@@ -48,7 +48,7 @@
 
 ### `weapon_set`
 
-取 1 或 2，不写表示不属于任何武器组。升华节点不写武器组。
+取 1、2 或 3，不写表示不属于任何武器组。升华节点不写武器组。武器组 3 是决斗者的武器大师升华（第三武器组）专属；其他职业或升华的文件里不会出现 3，工具读到 3 也会原样读写。
 
 ## 3. `skills`（技能 + 辅助宝石）
 
@@ -108,17 +108,36 @@
 
 格式 `{ClassName}{序号}`。序号是职业内升华分支的固定槽位，可取空号；取自天赋树数据的 `classes[].ascendancies[].internalId`。文件只在顶层写一个 `ascendancy` 值。
 
+职业名与升华名随界面语言切换，两套译名都由 `npm run locale` 从客户端 GGPK 抽取：简体取国服 `data/balance/simplified chinese/{characters,ascendancy}.datc64`，繁体取国际服 `data/balance/traditional chinese/{characters,ascendancy}.datc64`，再经 `npm run cache` 写入 `src/generated/labels.json`。两者是独立译名，不是字形转换——例如 Master at Arms 简体「武器大师」、繁体「萬兵之主」。下表以简体列出，繁体对照见生成文件。存档只写英文 id / 英文名，不写中文。
+
 | 职业 | 编码 | 升华 |
 |---|---|---|
-| 武僧 Monk | `Monk1` | Martial Artist 武道家 |
-| 武僧 Monk | `Monk2` | Invoker 祈愿使 |
-| 武僧 Monk | `Monk3` | Acolyte of Chayula 夏乌拉侍僧 |
-| 女巫 Witch | `Witch1` | Infernalist 狱火师 |
-| 女巫 Witch | `Witch2` | Blood Mage 血法师 |
+| 行者 Monk | `Monk1` | Martial Artist 武圣 |
+| 行者 Monk | `Monk2` | Invoker 祈求者 |
+| 行者 Monk | `Monk3` | Acolyte of Chayula 夏乌拉追随者 |
+| 女巫 Witch | `Witch1` | Infernalist 驱炎使 |
+| 女巫 Witch | `Witch2` | Blood Mage 命源法师 |
 | 女巫 Witch | `Witch3` | Lich 巫妖 |
+| 女巫 Witch | `Witch3b` | Abyssal Lich 深渊巫妖 |
 | 游侠 Ranger | `Ranger1` | Deadeye 锐眼 |
-| 游侠 Ranger | `Ranger3` | Pathfinder 探路者（`Ranger2` 为空号） |
-| 德鲁伊 Druid | `Druid1` | Oracle 先知 |
+| 游侠 Ranger | `Ranger3` | Pathfinder 追猎者（`Ranger2` 为空号） |
+| 战士 Warrior | `Warrior1` | Titan 泰坦 |
+| 战士 Warrior | `Warrior2` | Warbringer 战争使者 |
+| 战士 Warrior | `Warrior3` | Smith of Kitava 奇塔弗匠师 |
+| 魔巫 Sorceress | `Sorceress1` | Stormweaver 风暴编织者 |
+| 魔巫 Sorceress | `Sorceress2` | Chronomancer 塑时术师 |
+| 魔巫 Sorceress | `Sorceress3` | Disciple of Varashta 瓦拉煞的门徒 |
+| 女猎手 Huntress | `Huntress1` | Amazon 亚马逊 |
+| 女猎手 Huntress | `Huntress2` | Spirit Walker 灵魂行者 |
+| 女猎手 Huntress | `Huntress3` | Ritualist 仪祭师 |
+| 佣兵 Mercenary | `Mercenary1` | Tactician 战术家 |
+| 佣兵 Mercenary | `Mercenary2` | Witchhunter 猎巫人 |
+| 佣兵 Mercenary | `Mercenary3` | Gemling Legionnaire 古灵使徒斗士 |
+| 决斗者 Duelist | `Duelist1` | Master at Arms 武器大师（第三武器组） |
+| 决斗者 Duelist | `Duelist2` | Knight 骑士 |
+| 暗影 Shadow | `Shadow1` | Assassin 刺客 |
+| 暗影 Shadow | `Shadow2` | Infiltrator 潜行者 |
+| 德鲁伊 Druid | `Druid1` | Oracle 神谕者 |
 | 德鲁伊 Druid | `Druid2` | Shaman 萨满 |
 
 ## 6. 多阶段与等级区间

@@ -73,6 +73,52 @@
         }
       }
     },
+    "Duelist": {
+      "file": "background-duelist.webp",
+      "base": {
+        "sx": 0,
+        "sy": 0,
+        "sw": 1500,
+        "sh": 1500
+      },
+      "ascendancies": {
+        "Master at Arms": {
+          "sx": 1500,
+          "sy": 0,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Knight": {
+          "sx": 0,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        }
+      }
+    },
+    "Shadow": {
+      "file": "background-shadow.webp",
+      "base": {
+        "sx": 0,
+        "sy": 0,
+        "sw": 1500,
+        "sh": 1500
+      },
+      "ascendancies": {
+        "Assassin": {
+          "sx": 1500,
+          "sy": 0,
+          "sw": 1500,
+          "sh": 1500
+        },
+        "Infiltrator": {
+          "sx": 0,
+          "sy": 1500,
+          "sw": 1500,
+          "sh": 1500
+        }
+      }
+    },
     "Warrior": {
       "file": "background-warrior.webp",
       "base": {

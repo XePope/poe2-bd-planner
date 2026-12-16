@@ -1,0 +1,56 @@
+{
+  "source": "poe2db.tw/tw",
+  "note": "仅用于客户端繁中表未翻译的节点；由 npm run locale:overrides 抓取，按节点 id 与 skill 校验。",
+  "entries": {
+    "Clan Relics": {
+      "name": "部落聖物",
+      "id": "QuestFlagRewardPassiveMedallion",
+      "skill": 22820,
+      "url": "https://poe2db.tw/tw/Clan_Relics",
+      "verifiedAt": "2026-12-14"
+    },
+    "Goddess of Justice": {
+      "name": "正義女神",
+      "id": "QuestFlagRewardPassiveJusticeScaleActive",
+      "skill": 64768,
+      "url": "https://poe2db.tw/tw/Goddess_of_Justice",
+      "verifiedAt": "2026-12-14"
+    },
+    "Karui Lesson": {
+      "name": "卡魯的教誨",
+      "id": "QuestFlagRewardPassiveAct4Totem",
+      "skill": 61963,
+      "url": "https://poe2db.tw/tw/Karui_Lesson",
+      "verifiedAt": "2026-12-14"
+    },
+    "Tattoo of Ngamahu": {
+      "name": "拿瑪乎的刺青",
+      "id": "QuestFlagRewardPassiveTattoo3",
+      "skill": 7855,
+      "url": "https://poe2db.tw/tw/Tattoo_of_Ngamahu",
+      "verifiedAt": "2026-12-14"
+    },
+    "Tattoo of Tasalio": {
+      "name": "塔薩里奧的刺青",
+      "id": "QuestFlagRewardPassiveTattoo2",
+      "skill": 61559,
+      "url": "https://poe2db.tw/tw/Tattoo_of_Tasalio",
+      "verifiedAt": "2026-12-14"
+    },
+    "Tattoo of Tawhoa": {
+      "name": "塔赫亞的刺青",
+      "id": "QuestFlagRewardPassiveTattoo1_",
+      "skill": 30762,
+      "url": "https://poe2db.tw/tw/Tattoo_of_Tawhoa",
+      "verifiedAt": "2026-12-14"
+    },
+    "Venom Draught": {
+      "name": "劇毒藥水",
+      "id": "QuestFlagRewardPassiveSnakeLadyPotion_",
+      "skill": 52660,
+      "url": "https://poe2db.tw/tw/Venom_Draught",
+      "verifiedAt": "2026-12-14"
+    }
+  },
+  "updatedAt": "2026-12-14T07:18:25.212Z"
+}

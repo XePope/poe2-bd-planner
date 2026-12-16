@@ -16,7 +16,7 @@ export function ClassSwitch({ variant }: { variant: 'fields' | 'chrome' | 'stack
   const applyClass = useBuildStore((state) => state.applyClass)
   const applyAscendancy = useBuildStore((state) => state.applyAscendancy)
   const showToast = useBuildStore((state) => state.showToast)
-  const { status, tree } = useGameData()
+  const { status, tree, language } = useGameData()
   const [pending, setPending] = useState<Pending | null>(null)
 
   const classes = tree?.classes.filter((item) => item.ascendancies.length > 0) ?? []
@@ -30,7 +30,7 @@ export function ClassSwitch({ variant }: { variant: 'fields' | 'chrome' | 'stack
     }
     const run = () => {
       applyClass(next)
-      showToast(next ? `已切换到${classLabel(next)}，画面会移到该角色起点` : '已清除角色')
+      showToast(next ? `已切换到${classLabel(next, language)}，画面会移到该角色起点` : '已清除角色')
     }
     if (treeDirty) {
       setPending({
@@ -50,7 +50,7 @@ export function ClassSwitch({ variant }: { variant: 'fields' | 'chrome' | 'stack
     const run = () => {
       applyAscendancy(next)
       const picked = current?.ascendancies.find((item) => item.internalId === next)
-      showToast(next ? `升华已换成${ascendancyLabel(picked?.name ?? next)}` : '已清除升华')
+      showToast(next ? `升华已换成${ascendancyLabel(picked?.name ?? next, language)}` : '已清除升华')
     }
     if (ascDirty) {
       setPending({
@@ -72,7 +72,7 @@ export function ClassSwitch({ variant }: { variant: 'fields' | 'chrome' | 'stack
     >
       <option value="">选择角色</option>
       {classes.map((item) => (
-        <option key={item.name} value={item.name}>{classLabel(item.name)}</option>
+        <option key={item.name} value={item.name}>{classLabel(item.name, language)}</option>
       ))}
     </select>
   )
@@ -86,7 +86,7 @@ export function ClassSwitch({ variant }: { variant: 'fields' | 'chrome' | 'stack
     >
       <option value="">未选择升华</option>
       {current?.ascendancies.map((item) => (
-        <option key={item.internalId} value={item.internalId}>{ascendancyLabel(item.name)}</option>
+        <option key={item.internalId} value={item.internalId}>{ascendancyLabel(item.name, language)}</option>
       ))}
     </select>
   )

@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "PoE2 BD 规划器桌面窗口权限",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save"]
 }

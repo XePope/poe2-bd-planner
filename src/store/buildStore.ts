@@ -17,6 +17,7 @@ import {
   moveSticker,
   moveSupport,
   patchEquipment,
+  patchPassiveNote,
   patchSkill,
   patchStage,
   patchSupport,
@@ -99,6 +100,7 @@ interface BuildState {
   deleteStage: (stageId: string) => void
   moveStage: (sourceId: string, targetId: string) => void
   setPassive: (stageId: string, tree: PassiveTreeState) => void
+  patchPassiveNote: (passiveId: string, note: string) => void
   clearPassive: (stageId: string) => void
   copyTalentToStages: (sourceStageId: string, targetStageIds: string[]) => boolean
   addSticker: (stageId: string, passiveId: string) => void
@@ -268,6 +270,9 @@ export const useBuildStore = create<BuildState>()(immer((set, get) => ({
   setPassive: (stageId, tree) => editing(set, (state) => {
     if (reject(state, requireStage(state.doc, stageId))) return false
     applyAllocation(state.doc, stageId, tree, currentLookup())
+  }),
+  patchPassiveNote: (passiveId, note) => editing(set, (state) => {
+    patchPassiveNote(state.doc, passiveId, note)
   }),
   clearPassive: (stageId) => editing(set, (state) => {
     if (reject(state, requireStage(state.doc, stageId))) return false

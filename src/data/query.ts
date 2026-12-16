@@ -133,7 +133,7 @@ export function queryNodes(
   if (!tree) {
     return { items: [], total: 0, truncated: false }
   }
-  const hans = locales['zh-Hans'] ?? null
+  const primary = locales['zh-Hans'] ?? locales['zh-Hant'] ?? null
   const hant = locales['zh-Hant'] ?? null
   const query = (options.query ?? '').trim().toLowerCase()
   const wanted = options.ids?.length ? new Set(options.ids) : null
@@ -152,10 +152,10 @@ export function queryNodes(
     rows.push({
       passive_id,
       skill,
-      name: translate(node.name, hans) ?? node.name,
+      name: translate(node.name, primary) ?? node.name,
       nameHant,
       hantFallback: nameHant === null,
-      stats: stats.map((line) => translateStat(line, hans) ?? line),
+      stats: stats.map((line) => translateStat(line, primary) ?? line),
       statsHant,
       ascendancy: node.ascendancyName ?? null,
       x: node.x ?? 0,

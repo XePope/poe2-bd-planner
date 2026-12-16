@@ -22,6 +22,7 @@ const inputs = {
   manifest: path.join(dataDir, 'manifest.json'),
   hans: path.join(dataDir, 'passive-tree.zh-Hans.json'),
   hant: path.join(dataDir, 'passive-tree.zh-Hant.json'),
+  labels: path.join(dataDir, 'labels.json'),
   gems: path.join(dataDir, 'gems.json'),
 }
 
@@ -40,6 +41,40 @@ async function fileInfo(file) {
 
 async function readJson(file) {
   return JSON.parse(await readFile(file, 'utf8'))
+}
+
+async function writeJson(file, value) {
+  await mkdir(path.dirname(file), { recursive: true })
+  const temp = `${file}.tmp`
+  const text = JSON.stringify(value)
+  await writeFile(temp, text)
+  try {
+    await rename(temp, file)
+  } catch (error) {
+    if (!['EPERM', 'EBUSY', 'EACCES'].includes(error?.code)) throw error
+    await writeFile(file, text)
+  }
+}
+
+function labelSet(value) {
+  if (!value || typeof value !== 'object') return { classes: {}, ascendancies: {} }
+  return {
+    classes: value.classes && typeof value.classes === 'object' ? value.classes : {},
+    ascendancies: value.ascendancies && typeof value.ascendancies === 'object' ? value.ascendancies : {},
+  }
+}
+
+function labelsOf(value) {
+  const hant = labelSet(value?.['zh-Hant'])
+  const hans = labelSet(value?.['zh-Hans'])
+  return {
+    source: typeof value?.source === 'string' ? value.source : '',
+    'zh-Hans': {
+      classes: { ...hant.classes, ...hans.classes },
+      ascendancies: { ...hant.ascendancies, ...hans.ascendancies },
+    },
+    'zh-Hant': hant,
+  }
 }
 
 function indexPassiveIds(raw) {
@@ -103,7 +138,8 @@ try {
   }
   const newest = Math.max(...present.map((item) => item.mtimeMs))
   const outInfo = await fileInfo(outFile)
-  if (!force && outInfo && outInfo.mtimeMs >= newest && outInfo.size > 1_000_000) {
+  const labelsOutInfo = await fileInfo(path.join(root, 'src', 'generated', 'labels.json'))
+  if (!force && outInfo && labelsOutInfo && outInfo.mtimeMs >= newest && outInfo.size > 1_000_000) {
     log('[2/4] 规范化天赋树：跳过，静态缓存已比输入新')
     log('[3/4] 收进语言和目录：跳过')
     log('[4/4] 写入缓存：跳过。需要重做时加 --force')
@@ -131,6 +167,14 @@ try {
     if (hant) {
       locales['zh-Hant'] = hant
       log(`  繁体 ${Object.keys(hant.names).length} 个名称，${Object.keys(hant.stats).length} 条效果`)
+    }
+    const labelsFile = path.join(root, 'src', 'generated', 'labels.json')
+    if (present.some((item) => item.id === 'labels')) {
+      const labels = labelsOf(await readJson(inputs.labels))
+      await writeJson(labelsFile, labels)
+      log(`  职业 / 升华标签：简体 ${Object.keys(labels['zh-Hans'].classes).length} / ${Object.keys(labels['zh-Hans'].ascendancies).length}，繁体 ${Object.keys(labels['zh-Hant'].classes).length} / ${Object.keys(labels['zh-Hant'].ascendancies).length}`)
+    } else {
+      log('  缺少 data/labels.json，沿用已有的 src/generated/labels.json')
     }
     const catalog = {}
     if (present.some((item) => item.id === 'gems')) {

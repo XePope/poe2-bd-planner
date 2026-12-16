@@ -6,6 +6,7 @@ pub fn run() {
     let mcp_state = std::sync::Arc::new(mcp::McpState::new());
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(mcp_state.clone())
         .setup(move |app| {
             let handle = app.handle().clone();

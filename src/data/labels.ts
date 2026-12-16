@@ -1,48 +1,25 @@
-const CLASS_ZH: Record<string, string> = {
-  Witch: '女巫',
-  Ranger: '游侠',
-  Warrior: '战士',
-  Sorceress: '术士',
-  Huntress: '女猎',
-  Mercenary: '佣兵',
-  Monk: '武僧',
-  Druid: '德鲁伊',
-}
+// 职业名与升华名由 scripts/build-official-locale.mjs 从客户端 GGPK 抽取：
+// 简体取国服 data/balance/simplified chinese/{characters,ascendancy}.datc64，
+// 繁体取国际服 data/balance/traditional chinese/{characters,ascendancy}.datc64。
+// 简体与繁体是两套独立译名，不是字形转换；新增条目缺失时繁体回退简体。
+import labels from '../generated/labels.json'
 
-const ASCENDANCY_ZH: Record<string, string> = {
-  Infernalist: '狱火师',
-  'Blood Mage': '血法师',
-  Lich: '巫妖',
-  Deadeye: '锐眼',
-  Pathfinder: '探路者',
-  Titan: '泰坦',
-  Warbringer: '战争使者',
-  'Smith of Kitava': '奇塔弗工匠',
-  Stormweaver: '风暴编织者',
-  Chronomancer: '时空法师',
-  'Disciple of Varashta': '瓦拉什塔门徒',
-  Amazon: '亚马逊',
-  'Spirit Walker': '灵行者',
-  Ritualist: '仪祭师',
-  Tactician: '战术家',
-  Witchhunter: '猎巫人',
-  'Gemling Legionnaire': '宝石军团',
-  'Martial Artist': '武道家',
-  Invoker: '祈愿使',
-  'Acolyte of Chayula': '夏乌拉侍僧',
-  Oracle: '先知',
-  Shaman: '萨满',
-}
+const CLASS_ZH = labels['zh-Hans'].classes
+const ASCENDANCY_ZH = labels['zh-Hans'].ascendancies
+const CLASS_HANT_FULL = { ...CLASS_ZH, ...labels['zh-Hant'].classes }
+const ASCENDANCY_HANT_FULL = { ...ASCENDANCY_ZH, ...labels['zh-Hant'].ascendancies }
+
+export type LabelLanguage = 'zh-Hans' | 'zh-Hant'
 
 export function bilingual(name: string, dict: Record<string, string>): string {
   const zh = dict[name]
   return zh ? `${zh} ${name}` : name
 }
 
-export function classLabel(name: string): string {
-  return bilingual(name, CLASS_ZH)
+export function classLabel(name: string, language: LabelLanguage = 'zh-Hans'): string {
+  return bilingual(name, language === 'zh-Hant' ? CLASS_HANT_FULL : CLASS_ZH)
 }
 
-export function ascendancyLabel(name: string): string {
-  return bilingual(name, ASCENDANCY_ZH)
+export function ascendancyLabel(name: string, language: LabelLanguage = 'zh-Hans'): string {
+  return bilingual(name, language === 'zh-Hant' ? ASCENDANCY_HANT_FULL : ASCENDANCY_ZH)
 }

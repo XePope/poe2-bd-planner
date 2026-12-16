@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type ChangeEvent } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useGameData } from '../../data/GameDataContext'
 import { DocumentError, slotHasContent, stageEntries } from '../../model/document'
-import { downloadOfficialBuild, lookupFromGame, readBuildFile } from '../../model/officialBuild'
+import { createFileIo } from '../../model/fileIo'
+import { lookupFromGame, readBuildFile } from '../../model/officialBuild'
 import { useActiveStage, useBuildStore, type PlannerTab } from '../../store/buildStore'
 import { EquipmentTab } from '../equipment/EquipmentTab'
 import { OverviewTab } from '../overview/OverviewTab'
@@ -54,19 +55,28 @@ export function Shell() {
   const { catalog, tree, passiveIds, language, setLanguage, locales } = useGameData()
   const [aboutOpen, setAboutOpen] = useState(true)
   const [mcpPort, setMcpPort] = useState<number | null>(null)
+  const isDesktop = '__TAURI_INTERNALS__' in window
 
   useEffect(() => {
-    if (!('__TAURI_INTERNALS__' in window)) return
+    if (!isDesktop) return
     let alive = true
     void import('@tauri-apps/api/core').then(({ invoke }) => {
       invoke<number | null>('mcp_port').then((port) => { if (alive) setMcpPort(port) }).catch(() => {})
     })
     return () => { alive = false }
-  }, [])
+  }, [isDesktop])
 
-  const requestExport = useCallback(() => {
-    downloadOfficialBuild(useBuildStore.getState().doc)
-    showToast('已导出 .build')
+  const requestExport = useCallback(async () => {
+    const state = useBuildStore.getState()
+    const activeId = state.registry.activeId
+    const entry = state.registry.builds.find((item) => item.id === activeId)
+    const { result, path } = await createFileIo().saveBuild(state.doc, entry?.sourcePath ?? null)
+    if (result === 'saved' && path) {
+      state.markSaved(activeId, path)
+      showToast('已保存')
+    } else if (result === 'downloaded') {
+      showToast('已导出 .build')
+    }
   }, [showToast])
 
   const copyLaunchPrompt = useCallback(async () => {
@@ -99,16 +109,14 @@ export function Shell() {
     return () => document.removeEventListener('keydown', onKey)
   }, [requestExport])
 
-  const onOpen = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) {
+  const onOpen = async () => {
+    const opened = await createFileIo().openBuild()
+    if (!opened) {
       return
     }
     try {
-      const text = await file.text()
-      const loaded = readBuildFile(text, lookupFromGame(tree, passiveIds))
-      openBuild(loaded, file.name)
+      const loaded = readBuildFile(opened.text, lookupFromGame(tree, passiveIds))
+      openBuild(loaded, opened.path ?? opened.name)
       showToast(`已打开 ${loaded.name}`)
     } catch (error) {
       const message = error instanceof DocumentError ? error.message : '无法读取这个 .build 文件'
@@ -139,14 +147,11 @@ export function Shell() {
           <button
             type="button"
             className="btn btn-primary"
-            onClick={requestExport}
+            onClick={() => { void requestExport() }}
           >
-            导出
+            保存
           </button>
-          <label className="btn">
-            打开
-            <input type="file" accept=".build,application/json,.json" hidden onChange={(event) => { void onOpen(event) }} />
-          </label>
+          <button type="button" className="btn" onClick={() => { void onOpen() }}>打开</button>
           <button type="button" className="btn" onClick={() => { newBuild(); showToast('已新建空白 BD') }}>新建</button>
         </div>
         <div className="chrome-stage">
@@ -245,7 +250,7 @@ export function Shell() {
         onClose={() => setAboutOpen(false)}
         footer={
           <>
-            <button type="button" className="btn" onClick={copyLaunchPrompt}>复制启动指令</button>
+            {isDesktop && <button type="button" className="btn" onClick={copyLaunchPrompt}>复制启动指令</button>}
             <button type="button" className="btn btn-primary" onClick={() => setAboutOpen(false)}>关闭</button>
           </>
         }
@@ -254,7 +259,7 @@ export function Shell() {
         <p className="about-line">QQ群：1031411700</p>
         <p className="about-line">版本：0.1</p>
         <p className="about-line">MCP 地址：{mcpPort ? `http://127.0.0.1:${mcpPort}/mcp` : '仅桌面版提供'}</p>
-        <p className="about-line">把启动指令粘贴给本机 Agent，即可让它调用本工具把网页攻略转成 .build。</p>
+        {isDesktop && <p className="about-line">把启动指令粘贴给本机 Agent，即可让它调用本工具把网页攻略转成 .build。</p>}
       </Modal>
     </>
   )

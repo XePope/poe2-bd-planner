@@ -35,6 +35,7 @@ import {
   type PlannerStage,
 } from '../model/document'
 import {
+  canUseThirdWeaponSet,
   EQUIPMENT_SLOTS,
   slotShown,
 } from '../model/slots'
@@ -521,7 +522,7 @@ function stageTools(
 
 function paintModeOf(request: ToolRequest): PaintMode {
   const value = num(arg(request, 'weapon_set'))
-  return value === 1 || value === 2 ? value : 0
+  return value === 1 || value === 2 || value === 3 ? value : 0
 }
 
 function passiveTools(
@@ -552,7 +553,7 @@ function passiveTools(
       const allocation = allocationFromPassives(rows, lookup(deps))
       const points = deps.game.tree
         ? countPoints(deps.game.tree, allocation)
-        : { passive: 0, ascendancy: 0, weapon1: 0, weapon2: 0 }
+        : { passive: 0, ascendancy: 0, shared: 0, weaponSet1: 0, weaponSet2: 0, weaponSet3: 0 }
       return { stage_id: id, passives: rows, points }
     })
   }
@@ -573,6 +574,9 @@ function passiveTools(
       const ascendancy = doc.ascendancy ? table.nameByInternalId[doc.ascendancy] ?? '' : ''
       const before = allocationFromPassives(stageEntries(doc, stageId)?.passives ?? [], table)
       const mode = paintModeOf(request)
+      if (mode === 3 && !canUseThirdWeaponSet(doc)) {
+        return fail('ASCENDANCY_MISMATCH', '武器组 III 只在决斗者的武器大师升华下开放', 'weapon_set')
+      }
       if (!previewNode(tree, klass, ascendancy, before, skill, mode)) {
         return fail('PASSIVE_UNREACHABLE', `无法从起点连到该节点：${passiveId}`, 'passive_id')
       }

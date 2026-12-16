@@ -12,6 +12,8 @@ data/passive-tree.json
 data/passive-tree.zh-CN.json
 data/passive-tree.zh-Hans.json
 data/passive-tree.zh-Hant.json
+data/labels.json
+data/locale-missing.json
 data/gems.json
 data/items.json
 data/runes.json

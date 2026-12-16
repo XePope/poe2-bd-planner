@@ -172,10 +172,11 @@ function parsePsg(bytes) {
         const eo = p + 16 + e * 8
         const to = bytes.readUInt32LE(eo)
         const tail = bytes.readInt32LE(eo + 4)
-        // tail = ±(orbit+1)，符号表示方向；INT32_MAX 表示无 orbit（0-based）
+        // tail = ±(orbit+1)，符号决定弧心落在弦的哪一侧；INT32_MAX 表示无 orbit（0-based）
         const edgeOrbit = tail === 2147483647 ? 0 : Math.abs(tail) - 1
+        const edgeSide = tail === 2147483647 ? 0 : -Math.sign(tail)
         out.push(to)
-        edges.push({ from: skill, to, orbit: edgeOrbit })
+        edges.push({ from: skill, to, orbit: edgeOrbit, side: edgeSide })
       }
       nodes.push({ skill, orbit, orbitIndex, out })
       p += 16 + edgeCount * 8
@@ -201,20 +202,21 @@ function nodePosition(group, orbit, orbitIndex) {
   return { x: group.x + radius * Math.sin(angle), y: group.y - radius * Math.cos(angle) }
 }
 
-/** 由两端点与 orbit(0-based) 半径求弧心：两解取离两节点中点较远者。 */
-function arcCentre(a, b, orbit) {
+/**
+ * 由两端点、orbit(0-based) 半径和弯向求弧心。
+ * side=+1 时圆心在 a→b 方向的左侧，side=-1 时在右侧；弯向来自 .psg 的边记录，
+ * 不能靠几何猜，否则同一组相邻 orbit 的弦会被误画成弧。
+ */
+function arcCentre(a, b, orbit, side) {
   const spec = ORBITS[orbit + 1] // edge orbit 是 0-based，ORBITS 是 1-based
   const radius = spec?.[0] ?? 0
-  if (!radius) return null
+  if (!radius || !side) return null
   const dx = b.x - a.x, dy = b.y - a.y
   const d = Math.hypot(dx, dy)
   if (d === 0 || d > 2 * radius) return null
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
   const h = Math.sqrt(radius * radius - (d / 2) ** 2)
-  const nx = -dy / d, ny = dx / d
-  const c1 = { x: mid.x + nx * h, y: mid.y + ny * h }
-  const c2 = { x: mid.x - nx * h, y: mid.y - ny * h }
-  return (Math.hypot(c1.x - mid.x, c1.y - mid.y) >= Math.hypot(c2.x - mid.x, c2.y - mid.y)) ? c1 : c2
+  return { x: mid.x - dy / d * h * side, y: mid.y + dx / d * h * side }
 }
 
 const started = Date.now()
@@ -232,8 +234,10 @@ try {
   const ascBytes = await loader.loader.tryGetFileContents('data/balance/ascendancy.datc64')
   const masteryGroupsBytes = await loader.loader.tryGetFileContents('data/balance/passiveskillmasterygroups.datc64')
   const masteryArtBytes = await loader.loader.tryGetFileContents('data/balance/passiveskilltreemasteryart.datc64')
-  if (!graphBytes || !charsBytes || !ascBytes || !masteryGroupsBytes || !masteryArtBytes) {
-    throw new Error('GGPK 缺少天赋图、职业表或专精美术表')
+  const classOverrideBytes = await loader.loader.tryGetFileContents('data/balance/classpassiveskilloverrides.datc64')
+  const ascOverrideBytes = await loader.loader.tryGetFileContents('data/balance/ascendancypassiveskilloverrides.datc64')
+  if (!graphBytes || !charsBytes || !ascBytes || !masteryGroupsBytes || !masteryArtBytes || !classOverrideBytes || !ascOverrideBytes) {
+    throw new Error('GGPK 缺少天赋图、职业表、升华表、覆盖表或专精美术表')
   }
   loader.close()
   loader = null
@@ -248,8 +252,19 @@ try {
   const statsTable = readTable(asBuffer(statsDat), 'stats.datc64', tableSchema(schema, 'Stats'))
   const chars = readTable(asBuffer(charsBytes), 'characters.datc64', tableSchema(schema, 'Characters'))
   const asc = readTable(asBuffer(ascBytes), 'ascendancy.datc64', tableSchema(schema, 'Ascendancy'))
+  // GGPK 保留未启用升华的行（Name 带 [DNT-UNUSED]），这些升华的被动节点也留在表里。
+  // GGG 官方导出会剔除升华行和其全部节点，这里记下 id 供节点组装时一并清理。
+  const disabledAscIds = new Set()
+  for (let i = 0; i < asc.rows; i += 1) {
+    const ascName = String(asc.cols.Name?.[i] ?? '')
+    if (ascName.includes('DNT-UNUSED')) {
+      disabledAscIds.add(String(asc.cols.Id?.[i] ?? ''))
+    }
+  }
   const masteryGroups = readTable(asBuffer(masteryGroupsBytes), 'passiveskillmasterygroups.datc64', tableSchema(schema, 'PassiveSkillMasteryGroups'))
   const masteryArt = readTable(asBuffer(masteryArtBytes), 'passiveskilltreemasteryart.datc64', tableSchema(schema, 'PassiveSkillTreeMasteryArt'))
+  const classOverrides = readTable(asBuffer(classOverrideBytes), 'classpassiveskilloverrides.datc64', tableSchema(schema, 'ClassPassiveSkillOverrides'))
+  const ascOverrides = readTable(asBuffer(ascOverrideBytes), 'ascendancypassiveskilloverrides.datc64', tableSchema(schema, 'AscendancyPassiveSkillOverrides'))
 
   // PassiveSkills.MasteryGroup -> PassiveSkillMasteryGroups.Art -> PassiveSkillTreeMasteryArt.ActiveEffectImage
   const effectImageByRow = new Map()
@@ -333,6 +348,33 @@ try {
     }
   }
 
+  // 职业 / 升华的节点显示覆盖：GGPK 的 ClassPassiveSkillOverrides、
+  // AscendancyPassiveSkillOverrides 用行号分别指向 Characters / Ascendancy 和
+  // PassiveSkills。被覆盖的节点留在原位置，只换成覆盖行的名字 / 词缀 / 图标；
+  // 覆盖行本身不进 .psg 布局，必须作为「仅展示」节点一并写进 nodes，
+  // 否则 tree-core 的 classOverrideNode 查不到目标，切职业 / 升华时图标不换。
+  const layoutSkills = new Set()
+  for (const g of layout.groups) for (const n of g.nodes) layoutSkills.add(n.skill)
+  const displayOnlySkills = new Set()
+  function overridePairsByOwner(table, ownerColumn) {
+    const byOwner = new Map()
+    for (let i = 0; i < table.rows; i += 1) {
+      const ownerRow = table.cols[ownerColumn]?.[i]
+      const baseRow = table.cols.SkillToOverride?.[i]
+      const repRow = table.cols.Override?.[i]
+      if (ownerRow == null || baseRow == null || repRow == null) continue
+      const baseSkill = Number(passives.cols.PassiveSkillGraphId?.[baseRow] ?? 0)
+      const repSkill = Number(passives.cols.PassiveSkillGraphId?.[repRow] ?? 0)
+      if (!baseSkill || !repSkill || !layoutSkills.has(baseSkill)) continue
+      if (!byOwner.has(ownerRow)) byOwner.set(ownerRow, {})
+      byOwner.get(ownerRow)[baseSkill] = repSkill
+      if (!layoutSkills.has(repSkill)) displayOnlySkills.add(repSkill)
+    }
+    return byOwner
+  }
+  const classPairsByRow = overridePairsByOwner(classOverrides, 'CharacterToOverrideFor')
+  const ascPairsByRow = overridePairsByOwner(ascOverrides, 'AscendancyToOverrideFor')
+
   log('[5/5] 组装 data.json')
   // group id -> 中心，skill -> group id
   const groupCentre = new Map()
@@ -359,10 +401,30 @@ try {
   const excluded = new Set()
   for (const g of layout.groups) {
     for (const n of g.nodes) {
-      if (semantic(n.skill)?.isPlaceholder) excluded.add(n.skill)
+      const sem = semantic(n.skill)
+      if (!sem) continue
+      if (sem.isPlaceholder) {
+        excluded.add(n.skill)
+        continue
+      }
+      // 未启用升华盘（Name 带 [DNT-UNUSED]）的全部节点一并剔除。
+      // 这些节点本身名字被清成空串、stats 有内容，不会命中 isPlaceholder。
+      if (sem.id.startsWith('Ascendancy')) {
+        for (const ascId of disabledAscIds) {
+          if (ascId && sem.id.startsWith(`Ascendancy${ascId}`)) {
+            excluded.add(n.skill)
+            break
+          }
+        }
+        if (excluded.has(n.skill)) continue
+      }
+      // GGG 导出还会剔除 stats 正文带 DNT-UNUSED 的废弃节点。
+      if (sem.stats.some((line) => line.includes('DNT-UNUSED'))) {
+        excluded.add(n.skill)
+      }
     }
   }
-  log(`  未实装占位节点剔除 ${excluded.size} 个`)
+  log(`  未实装占位节点剔除 ${excluded.size} 个（含 ${disabledAscIds.size} 个未启用升华）`)
 
   const nodes = {}
   for (const g of layout.groups) {
@@ -410,8 +472,26 @@ try {
       nodes[n.skill] = node
     }
   }
+  // 覆盖行不在 .psg 布局里，只作为名称/词缀/图标的查找目标。没有 group 与坐标，
+  // tree-core 会保留在 data.nodes 里供 classOverrideNode 查询，但不会画到树上。
+  let displayOnlyCount = 0
+  for (const skill of displayOnlySkills) {
+    const sem = semantic(skill)
+    if (!sem || sem.isPlaceholder || !sem.name || nodes[skill]) continue
+    nodes[skill] = {
+      id: sem.id,
+      skill,
+      name: sem.name,
+      icon: sem.icon,
+      stats: sem.stats,
+      displayOnly: true,
+    }
+    displayOnlyCount += 1
+  }
+  log(`  仅展示的覆盖节点 ${displayOnlyCount} 个`)
 
-  // edges：带 orbit 与弧心；任一端点是空壳的边整条剔除
+  // edges：显式 orbit 用 .psg 的符号定弯向；同组同 orbit 的弦沿该 orbit 走短弧。
+  // 任一端点是空壳的边整条剔除。
   const edges = []
   for (const e of layout.edges) {
     if (excluded.has(e.from) || excluded.has(e.to)) continue
@@ -420,10 +500,22 @@ try {
     const row = { from: e.from, to: e.to }
     if (e.orbit > 0) {
       row.orbit = e.orbit
-      const centre = arcCentre(a, b, e.orbit)
+      const centre = arcCentre(a, b, e.orbit, e.side)
       if (centre) {
         row.orbitX = r2(centre.x)
         row.orbitY = r2(centre.y)
+      }
+    } else {
+      const na = nodes[e.from], nb = nodes[e.to]
+      if (na && nb && na.group === nb.group && na.orbit === nb.orbit && na.orbit > 0) {
+        const slots = ORBITS[na.orbit][1]
+        const delta = (na.orbitIndex - nb.orbitIndex + slots) % slots
+        const side = delta < slots / 2 ? -1 : 1
+        const centre = arcCentre(a, b, na.orbit - 1, side)
+        if (centre) {
+          row.orbitX = r2(centre.x)
+          row.orbitY = r2(centre.y)
+        }
       }
     }
     edges.push(row)
@@ -431,6 +523,7 @@ try {
 
   // classes + ascendancies
   const ascendanciesByChar = new Map()
+  const ascRefByRow = new Map()
   for (let i = 0; i < asc.rows; i++) {
     const id = String(asc.cols.Id?.[i] ?? '')
     const ascName = String(asc.cols.Name?.[i] ?? '')
@@ -442,17 +535,28 @@ try {
     //   offsetX = -v·sin(angle°)   offsetY = v·cos(angle°)
     const vector = Number(asc.cols.TreeRegionVector?.[i] ?? 0)
     const angle = Number(asc.cols.TreeRegionAngle?.[i] ?? 0) * Math.PI / 180
-    ascendanciesByChar.get(charRow).push({
+    const list = ascendanciesByChar.get(charRow)
+    ascRefByRow.set(i, { charRow, index: list.length })
+    // BaseAscendancy 指向被替代的升华（Abyssal Lich 玩在 Lich 的盘上）。
+    // tree-core 靠 replaces 找到起点并平移整盘；缺了它这个升华会被归一化丢掉。
+    const baseRow = asc.cols.BaseAscendancy?.[i]
+    const replaces = baseRow != null && baseRow >= 0 && baseRow < asc.rows
+      ? String(asc.cols.Id?.[baseRow] ?? '')
+      : ''
+    list.push({
       id,
       name: ascName,
+      ...(replaces ? { replaces } : {}),
       offsetX: r2(-vector * Math.sin(angle)),
       offsetY: r2(vector * Math.cos(angle)),
     })
   }
   const classes = []
+  const classIndexByRow = new Map()
   for (let i = 0; i < chars.rows; i++) {
     const name = String(chars.cols.Name?.[i] ?? '')
     if (!name) continue
+    classIndexByRow.set(i, classes.length)
     classes.push({
       name,
       base_str: Number(chars.cols.BaseStrength?.[i] ?? 0),
@@ -464,6 +568,22 @@ try {
       ascendancies: ascendanciesByChar.get(i) ?? [],
     })
   }
+  let classPairCount = 0
+  for (const [row, pairs] of classPairsByRow) {
+    const idx = classIndexByRow.get(row)
+    if (idx == null || !Object.keys(pairs).length) continue
+    classes[idx].overridePairs = pairs
+    classPairCount += Object.keys(pairs).length
+  }
+  let ascPairCount = 0
+  for (const [row, pairs] of ascPairsByRow) {
+    const ref = ascRefByRow.get(row)
+    const target = ref && ascendanciesByChar.get(ref.charRow)?.[ref.index]
+    if (!target || !Object.keys(pairs).length) continue
+    target.overridePairs = pairs
+    ascPairCount += Object.keys(pairs).length
+  }
+  log(`  职业显示覆盖 ${classPairCount} 组，升华显示覆盖 ${ascPairCount} 组`)
 
   // skillOverrides：normalizeGggTree 只消费 generic_attribute 开头的 3 项
   const skillOverrides = {}

@@ -18,13 +18,14 @@ import {
   type BuildLookup,
   type BuildPassive,
   type LevelInterval,
+  type WeaponSet,
 } from './document'
 
 /** 天赋树库用的点亮集合。数字是节点 skill，由 PassiveSkills id 换算。 */
 export interface PassiveTreeState {
   allocatedNodes: number[]
   ascendancyNodes: number[]
-  weaponSets: Record<number, 1 | 2>
+  weaponSets: Record<number, WeaponSet>
 }
 
 export function emptyTree(): PassiveTreeState {
@@ -81,7 +82,7 @@ export function applyAllocation(
       passive.level_interval = interval
     }
     const weapon = tree.weaponSets[skill]
-    if ((weapon === 1 || weapon === 2) && !id.startsWith('Ascendancy')) {
+    if (weapon && !id.startsWith('Ascendancy')) {
       passive.weapon_set = weapon
     }
     if (prior?.additional_text) {
@@ -103,7 +104,7 @@ export function applyAllocation(
   replaceStagePassives(doc, stageId, written)
 }
 
-export type PaintMode = 0 | 1 | 2
+export type PaintMode = 0 | 1 | 2 | 3
 
 const mainGraphCache = new WeakMap<TreeData, Map<number, TreeGraph>>()
 const ascendGraphCache = new WeakMap<TreeData, Map<string, TreeGraph>>()
@@ -177,7 +178,7 @@ function edgesInside(graph: TreeGraph, ids: ReadonlySet<number>): Set<string> {
 function splitAllocated(
   data: TreeData,
   ids: readonly number[],
-  weaponSets: Record<number, 1 | 2>,
+  weaponSets: Record<number, WeaponSet>,
 ): Pick<PassiveTreeState, 'allocatedNodes' | 'ascendancyNodes' | 'weaponSets'> {
   const allocatedNodes: number[] = []
   const ascendancyNodes: number[] = []
@@ -194,10 +195,10 @@ function splitAllocated(
       kept.add(id)
     }
   }
-  const nextSets: Record<number, 1 | 2> = {}
+  const nextSets: Record<number, WeaponSet> = {}
   for (const [key, value] of Object.entries(weaponSets)) {
     const id = Number(key)
-    if (kept.has(id) && (value === 1 || value === 2)) {
+    if (kept.has(id) && (value === 1 || value === 2 || value === 3)) {
       nextSets[id] = value
     }
   }
@@ -205,19 +206,26 @@ function splitAllocated(
 }
 
 export interface PointCounts {
+  /** 已点普通天赋点总数 = shared + weaponSet1 + weaponSet2 + weaponSet3。 */
   passive: number
+  /** 已点升华点总数。 */
   ascendancy: number
-  /** 武器组 I 可用的普通天赋点数，含未分组的共用节点。 */
-  weapon1: number
-  /** 武器组 II 可用的普通天赋点数，含未分组的共用节点。 */
-  weapon2: number
+  /** 未分组的共用节点：在所有武器组里都生效。 */
+  shared: number
+  /** 武器组 I 独占的节点。 */
+  weaponSet1: number
+  /** 武器组 II 独占的节点。 */
+  weaponSet2: number
+  /** 武器组 III 独占的节点（仅武器大师升华可点）。 */
+  weaponSet3: number
 }
 
 export function countPoints(data: TreeData, tree: PassiveTreeState): PointCounts {
   let passive = 0
   let shared = 0
-  let set1 = 0
-  let set2 = 0
+  let weaponSet1 = 0
+  let weaponSet2 = 0
+  let weaponSet3 = 0
   for (const id of tree.allocatedNodes) {
     const node = data.nodes[id]
     if (!node || node.isFreeAllocate || node.isMastery || node.classesStart?.length) {
@@ -226,9 +234,11 @@ export function countPoints(data: TreeData, tree: PassiveTreeState): PointCounts
     passive += 1
     const weapon = tree.weaponSets[id]
     if (weapon === 1) {
-      set1 += 1
+      weaponSet1 += 1
     } else if (weapon === 2) {
-      set2 += 1
+      weaponSet2 += 1
+    } else if (weapon === 3) {
+      weaponSet3 += 1
     } else {
       shared += 1
     }
@@ -241,7 +251,7 @@ export function countPoints(data: TreeData, tree: PassiveTreeState): PointCounts
     }
     ascendancy += 1
   }
-  return { passive, ascendancy, weapon1: shared + set1, weapon2: shared + set2 }
+  return { passive, ascendancy, shared, weaponSet1, weaponSet2, weaponSet3 }
 }
 
 export function toggleNode(

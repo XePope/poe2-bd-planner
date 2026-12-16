@@ -8,6 +8,17 @@ export const DRAFT_KEY = 'poe2-bd-planner:document'
 export type LevelInterval = [number, number]
 
 /**
+ * 武器组编号。1/2 是游戏原生两组；3 只在决斗者的武器大师升华下开放（第三武器组）。
+ * 存档里的数字按原文识别，数据层不区分职业，谁能选第 3 组由界面控制。
+ */
+export type WeaponSet = 1 | 2 | 3
+
+/** 从外部文件或 MCP 参数收武器组时统一走这里，拦掉 0、4 等脏值。 */
+export function isWeaponSet(value: unknown): value is WeaponSet {
+  return value === 1 || value === 2 || value === 3
+}
+
+/**
  * 规划器专属的阶段归属。游戏不读这个字段。
  * 阶段之间靠它隔离记录，等级区间只负责游戏里的等级显示。
  */
@@ -16,13 +27,13 @@ export type StageOwned = {
   /** 导出合并共用天赋时写入，导入时展开为逐阶段记录；展开后从内部对象移除。 */
   planner_shared_stages?: string[]
   /** 合并记录里每个阶段原本的武器组；游戏不读，仅用于本工具导入还原。 */
-  planner_shared_weapon_sets?: Record<string, 1 | 2>
+  planner_shared_weapon_sets?: Record<string, WeaponSet>
 }
 
 export interface BuildPassive extends StageOwned {
   id: string
   level_interval?: LevelInterval
-  weapon_set?: 1 | 2
+  weapon_set?: WeaponSet
   additional_text?: string
 }
 
@@ -294,7 +305,7 @@ function expandSharedPassives(planner: PlannerData, passives: BuildPassive[]): v
         level_interval: stage.level_interval,
       }
       const weapon = sharedSets?.[stageId]
-      if (weapon === 1 || weapon === 2) {
+      if (isWeaponSet(weapon)) {
         copy.weapon_set = weapon
       } else {
         delete copy.weapon_set
@@ -465,13 +476,13 @@ function passiveRecord(entry: unknown): BuildPassive | null {
       passive.planner_shared_stages = shared
     }
   }
-  if (row.weapon_set === 1 || row.weapon_set === 2) {
+  if (isWeaponSet(row.weapon_set)) {
     passive.weapon_set = row.weapon_set
   }
   if (row.planner_shared_weapon_sets && typeof row.planner_shared_weapon_sets === 'object') {
-    const sets: Record<string, 1 | 2> = {}
+    const sets: Record<string, WeaponSet> = {}
     for (const [stageId, value] of Object.entries(row.planner_shared_weapon_sets)) {
-      if ((value === 1 || value === 2) && asString(stageId).trim()) {
+      if (isWeaponSet(value) && asString(stageId).trim()) {
         sets[asString(stageId).trim()] = value
       }
     }
@@ -838,6 +849,24 @@ export function patchStage(doc: BuildDocument, stageId: string, patch: { name?: 
   }
 }
 
+/**
+ * 给一个天赋点写补充说明（例如剧情奖励节点选了哪一项）。游戏不读这个字段，
+ * 仅本工具记录；按 id 匹配，跨阶段共享的点会一起更新。
+ */
+export function patchPassiveNote(doc: BuildDocument, passiveId: string, note: string): void {
+  const text = note.trim()
+  for (const passive of doc.passives) {
+    if (passive.id !== passiveId) {
+      continue
+    }
+    if (text) {
+      passive.additional_text = text
+    } else {
+      delete passive.additional_text
+    }
+  }
+}
+
 function retargetInterval(doc: BuildDocument, stage: PlannerStage, next: LevelInterval): void {
   const previous = stage.level_interval
   for (const list of [doc.passives, doc.skills, doc.inventory_slots]) {
@@ -1195,9 +1224,9 @@ function serializePassives(passives: BuildPassive[]): BuildPassive[] {
       .filter((id): id is string => Boolean(id))
     if (stageIds.length) {
       merged.planner_shared_stages = [...new Set(stageIds)]
-      const weaponSets: Record<string, 1 | 2> = {}
+      const weaponSets: Record<string, WeaponSet> = {}
       for (const entry of group) {
-        if (entry.planner_stage_id && (entry.weapon_set === 1 || entry.weapon_set === 2)) {
+        if (entry.planner_stage_id && isWeaponSet(entry.weapon_set)) {
           weaponSets[entry.planner_stage_id] = entry.weapon_set
         }
       }

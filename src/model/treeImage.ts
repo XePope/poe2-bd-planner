@@ -11,6 +11,7 @@ import { drawMasteryBackdrop, loadMasteryArt } from './masteryArt'
 import { drawRails } from './railArt'
 import { centreImagesFor, loadCentreArt, type CentreImage } from '../data/centreArt'
 import type { TreeLocale } from '../data/locale'
+import type { WeaponSet } from './document'
 
 export type TreeImageScope = 'allocated' | 'full'
 
@@ -32,7 +33,7 @@ export interface TreeImageOptions {
   passiveIdBySkill: Record<number, string>
   skillByPassiveId: Record<string, number>
   /** 数字 skill id → 武器组；已分配节点的外框与激活连线按组着色。 */
-  weaponSets?: Record<number, 1 | 2>
+  weaponSets?: Record<number, WeaponSet>
   classId?: number | null
   locales?: Record<string, TreeLocale>
   scope?: TreeImageScope
@@ -77,8 +78,8 @@ const STICKER_MIN_WIDTH = 26
 const STICKER_FONT_SIZE = 13
 const STICKER_BADGE_FONT_SIZE = 11
 
-/** 与 tree-react 的 DEFAULT_TREE_COLORS.weaponSet 一致。 */
-const WEAPON_SET_COLOR: Record<1 | 2, string> = { 1: '#e05252', 2: '#4fbf7a' }
+/** 与 tree-react 的 DEFAULT_TREE_COLORS.weaponSet 一致（组 III 为武器大师升华的紫色）。 */
+const WEAPON_SET_COLOR: Record<WeaponSet, string> = { 1: '#e05252', 2: '#4fbf7a', 3: '#a855f7' }
 
 const KIND_COLOR: Record<string, string> = {
   normal: '#3a5b54',

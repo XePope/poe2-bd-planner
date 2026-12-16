@@ -18,7 +18,7 @@ const userForce = process.argv.includes('--force')
 
 const steps = [
   { id: 'tree', title: '天赋树（本机 GGPK）', script: 'scripts/extract.mjs', args: [], redo: true },
-  { id: 'locale', title: '简体和繁体', script: 'scripts/build-official-locale.mjs', args: [], redo: true },
+  { id: 'locale', title: '简体和繁体语言', script: 'scripts/build-official-locale.mjs', args: [], redo: true },
   { id: 'gems', title: '技能宝石', script: 'scripts/build-gem-catalog.mjs', args: [], redo: true },
   { id: 'cache', title: '静态缓存', script: 'scripts/build-static-cache.mjs', args: [], redo: true },
   { id: 'icons', title: '天赋图标', script: 'scripts/cache-icons.mjs', args: [], redo: false },

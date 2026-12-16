@@ -17,7 +17,8 @@ export function EquipmentTab() {
   const patchEquipment = useBuildStore((state) => state.patchEquipment)
 
   const slots = EQUIPMENT_SLOTS.filter((item) => slotShown(item, doc))
-  const slot = slots.find((item) => item.id === slotId) ?? slots[0]
+  const selectable = slots.filter((item) => !item.placeholder)
+  const slot = selectable.find((item) => item.id === slotId) ?? selectable[0]
   const saved = stage && slot?.inventoryId
     ? stageEntries(doc, stage.id)?.slots.find((item) => item.inventory_id === slot.inventoryId)
     : undefined
@@ -38,6 +39,7 @@ export function EquipmentTab() {
       <InfoBanner>
         <b>装备</b>
         ：内侧大槽是当前武器组，外侧小槽是另一组。点格子填写传奇名称和补充文字，没填过的格子不会保存。
+        决斗者的武器大师在武器 II、副手 II 下方多出紫色的武器 III 与副手 III；右侧药剂与三枚饰品只作占位，不可选中。
       </InfoBanner>
       <main className="equip-layout">
         <div className="paper-doll" role="group" aria-label="装备栏">
@@ -47,12 +49,21 @@ export function EquipmentTab() {
               : undefined
             const text = slotText(entry?.unique_name, entry?.additional_text)
             const filled = Boolean(entry && slotHasContent(entry))
-            const setClass = item.place.endsWith('-live') ? ' set-live' : item.place.endsWith('-idle') ? ' set-idle' : ''
+            const setClass = item.place.endsWith('-live') ? ' set-live' : (item.place.endsWith('-idle') || item.place.endsWith('-third')) ? ' set-idle' : ''
+            const className = `doll-slot ${item.place}${item.id === slot.id ? ' active' : ''}${filled ? ' filled' : ''}${setClass}`
+            // 占位槽只在角色栏上对照用，不可选中、不可激活。
+            if (item.placeholder) {
+              return (
+                <div key={item.id} className={`${className} placeholder`} aria-disabled="true">
+                  <span className="doll-label">{item.label}</span>
+                </div>
+              )
+            }
             return (
               <button
                 key={item.id}
                 type="button"
-                className={`doll-slot ${item.place}${item.id === slot.id ? ' active' : ''}${filled ? ' filled' : ''}${setClass}`}
+                className={className}
                 onClick={() => selectSlot(item.id)}
               >
                 <span className="doll-label">{item.label}</span>

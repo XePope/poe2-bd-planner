@@ -49,7 +49,7 @@ try {
       ...(force ? { env: { ...process.env, TREE_GGPK_FORCE: '1' } } : {}),
     })
     await writeJson(path.join(dataDir, 'manifest.json'), {
-      treeVersion: '0_5',
+      treeVersion: '1_0',
       treeTag: 'ggpk',
       treeSource: 'local-ggpk',
       patch: null,

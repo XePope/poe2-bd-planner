@@ -8,7 +8,7 @@
  *
  * 已抽出的表缓存在 .cache/official-locale，中断后可续跑。--force 重新抽表。
  */
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { FileLoader, SteamBundleLoader } from '../node_modules/pathofexile-dat/dist/cli/bundle-loaders.js'
 import { readDatFile } from '../node_modules/pathofexile-dat/dist/dat/dat-file.js'
@@ -16,14 +16,18 @@ import { readColumn } from '../node_modules/pathofexile-dat/dist/dat/reader.js'
 import { getHeaderLength } from '../node_modules/pathofexile-dat/dist/dat/header.js'
 import { buildStatIndex, renderBlock } from '@poe2-toolkit/ggpk'
 import { openGgpkLoader } from './ggpk-bundle.mjs'
-import { GGPK_PATH, chineseClientDir } from './ggpk-path.mjs'
+import { GGPK_PATH, CN_ENABLED, chineseClientDir } from './ggpk-path.mjs'
+import { syncLocaleOverrides } from './fetch-locale-overrides.mjs'
 
 const root = process.cwd()
 const cacheDir = path.join(root, '.cache', 'official-locale')
 const progressPath = path.join(cacheDir, 'progress.json')
 const schemaPath = path.join(cacheDir, 'schema.min.json')
 const schemaUrl = 'https://github.com/poe-tool-dev/dat-schema/releases/download/latest/schema.min.json'
+const missingPath = path.join(root, 'data', 'locale-missing.json')
+const overridesPath = path.join(root, 'data', 'locale-overrides.json')
 const force = process.argv.includes('--force')
+const noFetch = process.argv.includes('--no-fetch')
 
 const files = {
   english: 'data/balance/passiveskills.datc64',
@@ -32,6 +36,12 @@ const files = {
   stats: 'data/balance/stats.datc64',
   passiveCsd: 'data/statdescriptions/passive_skill_stat_descriptions.csd',
   statCsd: 'data/statdescriptions/stat_descriptions.csd',
+  chars: 'data/balance/characters.datc64',
+  charsHans: 'data/balance/simplified chinese/characters.datc64',
+  charsHant: 'data/balance/traditional chinese/characters.datc64',
+  ascendancy: 'data/balance/ascendancy.datc64',
+  ascendancyHans: 'data/balance/simplified chinese/ascendancy.datc64',
+  ascendancyHant: 'data/balance/traditional chinese/ascendancy.datc64',
 }
 
 function log(message) {
@@ -47,6 +57,13 @@ async function fileReady(file) {
   }
 }
 
+async function jobsReady(jobs) {
+  for (const [, dest] of jobs) {
+    if (!await fileReady(dest)) return false
+  }
+  return true
+}
+
 async function loadProgress() {
   try {
     return JSON.parse(await readFile(progressPath, 'utf8'))
@@ -60,11 +77,31 @@ async function saveProgress(progress) {
   await writeFile(progressPath, JSON.stringify(progress, null, 2))
 }
 
+async function readJson(file, fallback) {
+  try {
+    return JSON.parse(await readFile(file, 'utf8'))
+  } catch {
+    return fallback
+  }
+}
+
 async function writeJson(file, value) {
   await mkdir(path.dirname(file), { recursive: true })
   const temp = `${file}.tmp`
-  await writeFile(temp, JSON.stringify(value))
-  await rename(temp, file)
+  const text = JSON.stringify(value)
+  await writeFile(temp, text)
+  try {
+    await rename(temp, file)
+  } catch (error) {
+    // Windows 上目标文件被占用时 rename 会报 EPERM，直接覆盖写入即可。
+    if (!['EPERM', 'EBUSY', 'EACCES'].includes(error?.code)) throw error
+    await writeFile(file, text)
+    try {
+      await unlink(temp)
+    } catch {
+      // 临时文件删不掉也不影响数据，下次写入会覆盖。
+    }
+  }
 }
 
 async function extractOne(loader, gamePath, dest) {
@@ -143,6 +180,21 @@ function readTable(bytes, filename, schemaTable) {
 
 function hasHan(text) {
   return /[\u4e00-\u9fff]/.test(text)
+}
+
+/** 两张 dat 表行数一致，按行号把英文名对到本地化名。DNT-UNUSED / WIP 是占位行，不进标签。 */
+function nameMap(englishTable, localizedTable, { skipUnused = false } = {}) {
+  const map = {}
+  const english = englishTable.columns.Name ?? []
+  const localized = localizedTable?.columns.Name ?? []
+  for (let index = 0; index < englishTable.rows; index += 1) {
+    const key = String(english[index] ?? '').trim()
+    const value = String(localized[index] ?? '').trim()
+    if (!key || !value || key === value || !hasHan(value)) continue
+    if (skipUnused && (/DNT-UNUSED|WIP/.test(key) || /DNT-UNUSED|WIP/.test(value))) continue
+    map[key] = value
+  }
+  return map
 }
 
 function parseCsd(text) {
@@ -250,38 +302,52 @@ async function main() {
   const progress = await loadProgress()
   const cnRoot = path.join(cacheDir, 'cn')
   const intlRoot = path.join(cacheDir, 'intl')
-  log('[1/3] 抽取国服简体表')
-  if (!force && progress.steps.cn === 'done' && await fileReady(path.join(cnRoot, 'passiveskills.zh-Hans.datc64'))) {
-    log('  国服缓存已完成，跳过。需要重抽时加 --force')
+  const cnJobs = [
+    [files.english, path.join(cnRoot, 'passiveskills.datc64')],
+    [files.hans, path.join(cnRoot, 'passiveskills.zh-Hans.datc64')],
+    [files.passiveCsd, path.join(cnRoot, 'passive_skill_stat_descriptions.csd')],
+    [files.statCsd, path.join(cnRoot, 'stat_descriptions.csd')],
+    [files.chars, path.join(cnRoot, 'characters.datc64')],
+    [files.ascendancy, path.join(cnRoot, 'ascendancy.datc64')],
+    [files.charsHans, path.join(cnRoot, 'characters.zh-Hans.datc64')],
+    [files.ascendancyHans, path.join(cnRoot, 'ascendancy.zh-Hans.datc64')],
+  ]
+  const intlJobs = [
+    [files.english, path.join(intlRoot, 'passiveskills.datc64')],
+    [files.hant, path.join(intlRoot, 'passiveskills.zh-Hant.datc64')],
+    [files.stats, path.join(intlRoot, 'stats.datc64')],
+    [files.passiveCsd, path.join(intlRoot, 'passive_skill_stat_descriptions.csd')],
+    [files.statCsd, path.join(intlRoot, 'stat_descriptions.csd')],
+    [files.chars, path.join(intlRoot, 'characters.datc64')],
+    [files.ascendancy, path.join(intlRoot, 'ascendancy.datc64')],
+    [files.charsHant, path.join(intlRoot, 'characters.zh-Hant.datc64')],
+    [files.ascendancyHant, path.join(intlRoot, 'ascendancy.zh-Hant.datc64')],
+  ]
+  if (CN_ENABLED) {
+    log('[1/3] 抽取国服简体表')
+    if (!force && progress.steps.cn === 'done' && await jobsReady(cnJobs)) {
+      log('  国服缓存已完成，跳过。需要重抽时加 --force')
+    } else {
+      const cnDir = chineseClientDir()
+      log(`  ${cnDir}`)
+      const cn = await FileLoader.create(new SteamBundleLoader(cnDir))
+      await extractClient('  国服文件', cn, cnJobs)
+      progress.steps.cn = 'done'
+      await saveProgress(progress)
+    }
   } else {
-    const cnDir = chineseClientDir()
-    log(`  ${cnDir}`)
-    const cn = await FileLoader.create(new SteamBundleLoader(cnDir))
-    await extractClient('  国服文件', cn, [
-      [files.english, path.join(cnRoot, 'passiveskills.datc64')],
-      [files.hans, path.join(cnRoot, 'passiveskills.zh-Hans.datc64')],
-      [files.passiveCsd, path.join(cnRoot, 'passive_skill_stat_descriptions.csd')],
-      [files.statCsd, path.join(cnRoot, 'stat_descriptions.csd')],
-    ])
-    progress.steps.cn = 'done'
-    await saveProgress(progress)
+    log('[1/3] 国服已关闭（CN_ENABLED=false），跳过简体抽取')
   }
 
   log('[2/3] 抽取国际服繁体表')
-  if (!force && progress.steps.intl === 'done' && await fileReady(path.join(intlRoot, 'passiveskills.zh-Hant.datc64'))) {
+  if (!force && progress.steps.intl === 'done' && await jobsReady(intlJobs)) {
     log('  国际服缓存已完成，跳过。需要重抽时加 --force')
   } else {
     const ggpk = GGPK_PATH
     log(`  ${ggpk}`)
     const intl = await openGgpkLoader(ggpk)
     try {
-      await extractClient('  国际服文件', intl.loader, [
-        [files.english, path.join(intlRoot, 'passiveskills.datc64')],
-        [files.hant, path.join(intlRoot, 'passiveskills.zh-Hant.datc64')],
-        [files.stats, path.join(intlRoot, 'stats.datc64')],
-        [files.passiveCsd, path.join(intlRoot, 'passive_skill_stat_descriptions.csd')],
-        [files.statCsd, path.join(intlRoot, 'stat_descriptions.csd')],
-      ])
+      await extractClient('  国际服文件', intl.loader, intlJobs)
     } finally {
       intl.close()
     }
@@ -290,6 +356,9 @@ async function main() {
   }
 
   log('[3/3] 生成简体和繁体语言文件')
+  const overridesDoc = await readJson(overridesPath, { entries: {} })
+  const overrideEntries = overridesDoc.entries && typeof overridesDoc.entries === 'object' ? overridesDoc.entries : {}
+  const missingNames = []
   if (!await fileReady(schemaPath)) {
     log('  下载 dat schema')
     const response = await fetch(schemaUrl, { headers: { 'User-Agent': 'poe2-bd-planner' } })
@@ -299,30 +368,54 @@ async function main() {
   const schema = JSON.parse(await readFile(schemaPath, 'utf8'))
   const passiveSchema = tableSchema(schema, 'PassiveSkills')
   const statsSchema = tableSchema(schema, 'Stats')
+  const charsSchema = tableSchema(schema, 'Characters')
+  const ascendancySchema = tableSchema(schema, 'Ascendancy')
   log(`  PassiveSkills 列：${passiveSchema.columns.map((column) => column.name).filter(Boolean).join(', ')}`)
 
   const intlEnglish = readTable(await readFile(path.join(intlRoot, 'passiveskills.datc64')), 'passiveskills.datc64', passiveSchema)
   const intlStats = readTable(await readFile(path.join(intlRoot, 'stats.datc64')), 'stats.datc64', statsSchema)
-  const hansTable = readTable(await readFile(path.join(cnRoot, 'passiveskills.zh-Hans.datc64')), 'passiveskills.zh-Hans.datc64', passiveSchema)
   const hantTable = readTable(await readFile(path.join(intlRoot, 'passiveskills.zh-Hant.datc64')), 'passiveskills.zh-Hant.datc64', passiveSchema)
+  const hansTable = CN_ENABLED
+    ? readTable(await readFile(path.join(cnRoot, 'passiveskills.zh-Hans.datc64')), 'passiveskills.zh-Hans.datc64', passiveSchema)
+    : null
+  const charsEnglish = readTable(await readFile(path.join(intlRoot, 'characters.datc64')), 'characters.datc64', charsSchema)
+  const ascEnglish = readTable(await readFile(path.join(intlRoot, 'ascendancy.datc64')), 'ascendancy.datc64', ascendancySchema)
+  const charsHant = readTable(await readFile(path.join(intlRoot, 'characters.zh-Hant.datc64')), 'characters.zh-Hant.datc64', charsSchema)
+  const ascHant = readTable(await readFile(path.join(intlRoot, 'ascendancy.zh-Hant.datc64')), 'ascendancy.zh-Hant.datc64', ascendancySchema)
+  const charsHans = CN_ENABLED
+    ? readTable(await readFile(path.join(cnRoot, 'characters.zh-Hans.datc64')), 'characters.zh-Hans.datc64', charsSchema)
+    : null
+  const ascHans = CN_ENABLED
+    ? readTable(await readFile(path.join(cnRoot, 'ascendancy.zh-Hans.datc64')), 'ascendancy.zh-Hans.datc64', ascendancySchema)
+    : null
 
   if (!intlEnglish.columns.Name || !intlEnglish.columns.PassiveSkillGraphId || !intlEnglish.columns.Stats) {
     throw new Error('PassiveSkills 缺少 Name、PassiveSkillGraphId 或 Stats')
   }
   const statValueColumns = passiveSchema.columns.map((column) => column.name).filter((name) => /^Stat\d+Value$/.test(name ?? ''))
-  log(`  数值列 ${statValueColumns.join(', ') || '（无）'}，行数 英文 ${intlEnglish.rows} / 简体 ${hansTable.rows} / 繁体 ${hantTable.rows}`)
-  if (hansTable.rows !== intlEnglish.rows || hantTable.rows !== intlEnglish.rows) {
-    throw new Error('三张天赋表行数不一致，不能按行号对照')
+  log(`  数值列 ${statValueColumns.join(', ') || '（无）'}，行数 英文 ${intlEnglish.rows} / 简体 ${hansTable ? hansTable.rows : '关闭'} / 繁体 ${hantTable.rows}`)
+  if (hantTable.rows !== intlEnglish.rows || (hansTable && hansTable.rows !== intlEnglish.rows)) {
+    throw new Error('天赋表行数不一致，不能按行号对照')
+  }
+  for (const [label, english, localized] of [
+    ['Characters 繁体', charsEnglish, charsHant],
+    ['Ascendancy 繁体', ascEnglish, ascHant],
+    ...(CN_ENABLED ? [
+      ['Characters 简体', charsEnglish, charsHans],
+      ['Ascendancy 简体', ascEnglish, ascHans],
+    ] : []),
+  ]) {
+    if (localized.rows !== english.rows) throw new Error(`${label} 行数不一致，不能按行号对照`)
   }
 
   const statIdByRow = intlStats.columns.Id
   if (!statIdByRow) throw new Error('Stats 表没有 Id 列')
 
-  const hansPassive = parseCsd((await readFile(path.join(cnRoot, 'passive_skill_stat_descriptions.csd'))).toString('utf16le'))
-  const hansGeneral = parseCsd((await readFile(path.join(cnRoot, 'stat_descriptions.csd'))).toString('utf16le'))
   const hantPassive = parseCsd((await readFile(path.join(intlRoot, 'passive_skill_stat_descriptions.csd'))).toString('utf16le'))
   const hantGeneral = parseCsd((await readFile(path.join(intlRoot, 'stat_descriptions.csd'))).toString('utf16le'))
-  const hansChain = [statIndex(hansPassive, 'Simplified Chinese'), statIndex(hansGeneral, 'Simplified Chinese')]
+  const hansPassive = CN_ENABLED ? parseCsd((await readFile(path.join(cnRoot, 'passive_skill_stat_descriptions.csd'))).toString('utf16le')) : []
+  const hansGeneral = CN_ENABLED ? parseCsd((await readFile(path.join(cnRoot, 'stat_descriptions.csd'))).toString('utf16le')) : []
+  const hansChain = CN_ENABLED ? [statIndex(hansPassive, 'Simplified Chinese'), statIndex(hansGeneral, 'Simplified Chinese')] : null
   const hantChain = [statIndex(hantPassive, 'Traditional Chinese'), statIndex(hantGeneral, 'Traditional Chinese')]
   log(`  描述块 简体天赋 ${hansPassive.length}，繁体天赋 ${hantPassive.length}`)
 
@@ -360,17 +453,26 @@ async function main() {
     const row = byGraph.get(Number(node.skill))
     if (!row) continue
     paired += 1
-    const hansName = String(hansTable.columns.Name?.[row.index] ?? '')
+    const englishName = node.name ?? ''
+    if (hansTable) {
+      const hansName = String(hansTable.columns.Name?.[row.index] ?? '')
+      rememberName(hansNames, englishName, hansName)
+    }
     const hantName = String(hantTable.columns.Name?.[row.index] ?? '')
-    rememberName(hansNames, node.name ?? '', hansName)
-    rememberName(hantNames, node.name ?? '', hantName)
+    // 繁中表里直接沿用英文名的行属于客户端未翻译，优先用补全链路的译名。
+    const untranslated = !hantName || hantName === englishName || !hasHan(hantName)
+    const overrideName = untranslated ? String(overrideEntries[englishName]?.name ?? '') : ''
+    rememberName(hantNames, englishName, overrideName || hantName)
+    if (untranslated && !overrideName && /^[\x20-\x7e]+$/.test(englishName)) {
+      missingNames.push({ name: englishName, id: node.id ?? null, skill: Number(node.skill) || null })
+    }
     const englishStats = Array.isArray(node.stats) ? node.stats.filter((line) => line) : []
     if (!englishStats.length) continue
     statNodes += 1
     // tree 的 stats 顺序与 GGPK 的 statIds 顺序常不一致，按位置配对会把 Attack 和 Spell 等描述互换。
     // 用英文描述渲染结果反查每条译文对应的 stat id，再按同一 id 从译文里取句子。
     const englishBlock = renderBlock(enChain, row.statIds, row.values)
-    const hansBlock = renderBlock(hansChain, row.statIds, row.values)
+    const hansBlock = hansChain ? renderBlock(hansChain, row.statIds, row.values) : null
     const hantBlock = renderBlock(hantChain, row.statIds, row.values)
     const englishById = new Map()
     englishBlock.lines.forEach((line, index) => {
@@ -382,13 +484,15 @@ async function main() {
       }
     })
     const hansById = new Map()
-    hansBlock.lines.forEach((line, index) => {
-      for (const id of hansBlock.lineStatIds[index] ?? []) {
-        if (!hansById.has(id)) {
-          hansById.set(id, line)
+    if (hansBlock) {
+      hansBlock.lines.forEach((line, index) => {
+        for (const id of hansBlock.lineStatIds[index] ?? []) {
+          if (!hansById.has(id)) {
+            hansById.set(id, line)
+          }
         }
-      }
-    })
+      })
+    }
     const hantById = new Map()
     hantBlock.lines.forEach((line, index) => {
       for (const id of hantBlock.lineStatIds[index] ?? []) {
@@ -403,18 +507,20 @@ async function main() {
       const ids = [...englishById.entries()]
         .filter(([, english]) => normalized(english) === normalized(line))
         .map(([id]) => id)
-      const hans = ids.map((id) => hansById.get(id)).find((text) => text && hasHan(text))
-      const hant = ids.map((id) => hantById.get(id)).find((text) => text && hasHan(text))
-      if (hans) {
-        hansPaired += 1
-        rememberStat(hansStats, line, hans)
+      if (hansBlock) {
+        const hans = ids.map((id) => hansById.get(id)).find((text) => text && hasHan(text))
+        if (hans) {
+          hansPaired += 1
+          rememberStat(hansStats, line, hans)
+        }
       }
+      const hant = ids.map((id) => hantById.get(id)).find((text) => text && hasHan(text))
       if (hant) {
         hantPaired += 1
         rememberStat(hantStats, line, hant)
       }
     }
-    if (hansPaired === englishStats.length) {
+    if (hansBlock && hansPaired === englishStats.length) {
       hansStatNodes += 1
       if (samples.length < 5 && hasHan(hansBlock.lines[0] ?? '')) {
         samples.push([englishStats[0], hansById.get(hansBlock.lineStatIds[0]?.[0] ?? '') ?? hansBlock.lines[0], hantBlock.lines[0] ?? ''])
@@ -425,11 +531,49 @@ async function main() {
     }
   }
 
-  const hansDoc = {
-    language: 'zh-Hans',
-    source: 'wegame simplified chinese + stat descriptions',
-    names: Object.fromEntries(hansNames),
-    stats: Object.fromEntries(hansStats),
+  const hantLabels = {
+    classes: nameMap(charsEnglish, charsHant),
+    ascendancies: nameMap(ascEnglish, ascHant, { skipUnused: true }),
+  }
+  const hansLabels = CN_ENABLED
+    ? {
+        classes: nameMap(charsEnglish, charsHans),
+        ascendancies: nameMap(ascEnglish, ascHans, { skipUnused: true }),
+      }
+    : hantLabels
+  const labelsDoc = {
+    source: 'ggpk localized characters + ascendancy tables',
+    'zh-Hans': hansLabels,
+    'zh-Hant': hantLabels,
+  }
+  await writeJson(path.join(root, 'data', 'labels.json'), labelsDoc)
+  log(`  职业 / 升华标签：简体 ${Object.keys(hansLabels.classes).length} / ${Object.keys(hansLabels.ascendancies).length}，繁体 ${Object.keys(hantLabels.classes).length} / ${Object.keys(hantLabels.ascendancies).length}`)
+
+  const uniqueMissing = [...new Map(missingNames.filter((item) => item.name).map((item) => [item.name, item])).values()]
+  await writeJson(missingPath, {
+    source: 'international traditional chinese passiveskills table',
+    note: '繁中名与英文名相同或不含汉字的节点，通过 poe2db.tw 繁中库补全。',
+    entries: uniqueMissing,
+  })
+  log(`  繁中未翻译节点 ${uniqueMissing.length} 个`)
+  if (uniqueMissing.length > 0 && !noFetch) {
+    const result = await syncLocaleOverrides({ force, log })
+    if (result.added.length > 0) {
+      for (const item of uniqueMissing) {
+        const name = String(result.entries[item.name]?.name ?? '')
+        if (name) rememberName(hantNames, item.name, name)
+      }
+    }
+  }
+
+  if (CN_ENABLED) {
+    const hansDoc = {
+      language: 'zh-Hans',
+      source: 'wegame simplified chinese + stat descriptions',
+      names: Object.fromEntries(hansNames),
+      stats: Object.fromEntries(hansStats),
+    }
+    await writeJson(path.join(root, 'data', 'passive-tree.zh-Hans.json'), hansDoc)
   }
   const hantDoc = {
     language: 'zh-Hant',
@@ -437,7 +581,6 @@ async function main() {
     names: Object.fromEntries(hantNames),
     stats: Object.fromEntries(hantStats),
   }
-  await writeJson(path.join(root, 'data', 'passive-tree.zh-Hans.json'), hansDoc)
   await writeJson(path.join(root, 'data', 'passive-tree.zh-Hant.json'), hantDoc)
   progress.steps.build = 'done'
   progress.summary = {
@@ -449,17 +592,23 @@ async function main() {
     statNodes,
     hansStatNodes,
     hantStatNodes,
+    hansClasses: Object.keys(hansLabels.classes).length,
+    hansAscendancies: Object.keys(hansLabels.ascendancies).length,
+    hantClasses: Object.keys(hantLabels.classes).length,
+    hantAscendancies: Object.keys(hantLabels.ascendancies).length,
   }
   await saveProgress(progress)
   log(`  对上天赋节点 ${paired}，其中有效果的 ${statNodes}`)
-  log(`  简体 名字 ${hansNames.size}，描述 ${hansStats.size}（${hansStatNodes} 个节点行数一致）`)
+  if (CN_ENABLED) {
+    log(`  简体 名字 ${hansNames.size}，描述 ${hansStats.size}（${hansStatNodes} 个节点行数一致）`)
+  }
   log(`  繁体 名字 ${hantNames.size}，描述 ${hantStats.size}（${hantStatNodes} 个节点行数一致）`)
   for (const [english, hans, hant] of samples) {
     log(`  EN ${english}`)
     log(`  简 ${hans}`)
     log(`  繁 ${hant}`)
   }
-  log('完成 data/passive-tree.zh-Hans.json 和 data/passive-tree.zh-Hant.json')
+  log(CN_ENABLED ? '完成 data/labels.json、data/passive-tree.zh-Hans.json 和 data/passive-tree.zh-Hant.json' : '完成 data/labels.json 和 data/passive-tree.zh-Hant.json（国服关闭，简体回退繁体）')
 }
 
 main().catch((error) => {
