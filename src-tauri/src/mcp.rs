@@ -59,7 +59,7 @@ pub fn bind_first_available(start: u16, end: u16) -> Option<(TcpListener, u16)> 
 }
 
 const ACTIONS: &[(&str, &str, &str)] = &[
-    ("build", "打开/新建/保存/切换/导出/校验 BD。action: describe|list|new|open|save|export|validate|select|close。open/save 需 path，new/open/close 需 confirm:true。", "action"),
+    ("build", "打开/新建/保存/切换/导出/校验 BD。action: describe|list|new|open|save|export|validate|select|close。open/save 需 path，new/open/close 需 confirm:true；export 传 args.mode=stage 按阶段导出 N 个文件，args.dir 指定目录，缺省触发下载。", "action"),
     ("info", "读写基本信息：action: get|set|set_class|set_ascendancy。", "action"),
     ("stage", "阶段增删改与排序：action: list|get|add|duplicate|delete|move|patch。", "action"),
     ("passive", "天赋查询与编辑：action: search|describe|allocate|deallocate|clear|export_image。allocate 用 passive_id。", "action"),
@@ -120,7 +120,8 @@ const TOOL_USAGE_GUIDE: &str = r#"七个域：build、info、stage、passive、s
 统一请求：action、build_id（缺省当前激活）、expected_revision（乐观锁）、confirm（破坏性操作）、dry_run（预演）、args（操作参数）。
 统一响应：ok、code、data、warnings、error{code,message,field,hint}、state{active_build_id,build_id,revision,dirty}。
 错误码：INVALID_ARG、BUILD_NOT_FOUND、STALE_REVISION、CONFIRM_REQUIRED、STAGE_NOT_FOUND、SKILL_NOT_FOUND、GEM_NOT_FOUND、GEM_KIND_MISMATCH、SUPPORT_LIMIT、PASSIVE_UNREACHABLE、ASCENDANCY_MISMATCH、LAST_STAGE、FILE_NOT_FOUND、INVALID_BUILD、IO_ERROR、INTERNAL。
-推荐流程：先 build.describe 了解现状；写操作先 dry_run:true 预演；确认后带 expected_revision 提交；最后 build.validate 自检。"#;
+推荐流程：先 build.describe 了解现状；写操作先 dry_run:true 预演；确认后带 expected_revision 提交；最后 build.validate 自检。
+导出方式：build.export 默认导出单份合并 .build；args.mode=stage 按阶段导出 N 个文件，每个文件只含该阶段记录且不写 level_interval（所有等级都能看到该阶段全部内容），args.dir 指定输出目录，缺省触发下载。"#;
 
 const WEB_TO_BUILD_GUIDE: &str = r#"把网页攻略转换成 BD 的原则与流程。
 

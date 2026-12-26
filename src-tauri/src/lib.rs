@@ -2,7 +2,6 @@ mod mcp;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-
     let mcp_state = std::sync::Arc::new(mcp::McpState::new());
 
     tauri::Builder::default()

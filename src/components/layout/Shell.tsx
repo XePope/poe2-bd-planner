@@ -79,6 +79,16 @@ export function Shell() {
     }
   }, [showToast])
 
+  const requestStageExport = useCallback(async () => {
+    const outcome = await createFileIo().exportStageBuilds(useBuildStore.getState().doc)
+    if (outcome.result === 'cancelled') return
+    if (outcome.result === 'saved') {
+      showToast(`已按阶段导出 ${outcome.count} 个文件到 ${outcome.dir}`)
+    } else {
+      showToast(`已按阶段导出 ${outcome.count} 个文件`)
+    }
+  }, [showToast])
+
   const copyLaunchPrompt = useCallback(async () => {
     const text = buildLaunchPrompt(mcpPort)
     try {
@@ -150,6 +160,14 @@ export function Shell() {
             onClick={() => { void requestExport() }}
           >
             保存
+          </button>
+          <button
+            type="button"
+            className="btn"
+            title="每个阶段单独导出一个 .build，文件名带等级范围"
+            onClick={() => { void requestStageExport() }}
+          >
+            按阶段导出
           </button>
           <button type="button" className="btn" onClick={() => { void onOpen() }}>打开</button>
           <button type="button" className="btn" onClick={() => { newBuild(); showToast('已新建空白 BD') }}>新建</button>

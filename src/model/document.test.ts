@@ -16,6 +16,7 @@ import {
   reorderStickers,
   replaceStagePassives,
   serializeBuild,
+  serializeStageBuilds,
   stageEntries,
 } from './document'
 import { canUseThirdWeaponSet, EQUIPMENT_SLOTS, slotById, slotShown } from './slots'
@@ -341,6 +342,159 @@ describe('跨阶段共用天赋导出', () => {
     const [first, second] = restored.planner.stages
     expect(stageEntries(restored, first.id)?.passives[0].weapon_set).toBe(1)
     expect(stageEntries(restored, second.id)?.passives[0].weapon_set).toBe(3)
+  })
+})
+
+describe('按阶段导出文件', () => {
+  const gemA = 'Metadata/Items/Gems/SkillGemSpark'
+  const gemB = 'Metadata/Items/Gems/SkillGemFrostbolt'
+  const supportA = 'Metadata/Items/Gems/SupportGemFastForward'
+  const shared = 'attack_speed25'
+
+  function buildDoc() {
+    const doc = createDefaultDocument()
+    doc.name = '测试BD'
+    const [early, mid, late] = doc.planner.stages
+    doc.passives.push(
+      { id: shared, planner_stage_id: early.id, level_interval: early.level_interval, weapon_set: 1 },
+      { id: shared, planner_stage_id: late.id, level_interval: late.level_interval, weapon_set: 2 },
+      { id: 'dexterity46', planner_stage_id: early.id, level_interval: early.level_interval },
+    )
+    const earlySkill = addSkill(doc, early.id, gemA)!
+    addSupport(doc, earlySkill, supportA)
+    addSkill(doc, mid.id, gemB)
+    doc.inventory_slots.push({ inventory_id: 'Weapon1', planner_stage_id: early.id, unique_name: '某武器' })
+    return { doc, early, mid, late }
+  }
+
+  it('按阶段拆成 N 个文件，标题与文件名带阶段名和等级范围', () => {
+    const { doc, early, mid, late } = buildDoc()
+    const files = serializeStageBuilds(doc)
+    expect(files).toHaveLength(3)
+    expect(files.map((item) => item.stageId)).toEqual([early.id, mid.id, late.id])
+    expect(files[0].fileName).toBe('测试BD - 开荒 Lv1-20.build')
+    expect(files[1].fileName).toBe('测试BD - 过渡 Lv21-60.build')
+    expect(files[2].fileName).toBe('测试BD - 终局成型 Lv61-100.build')
+    expect(new Set(files.map((item) => item.fileName)).size).toBe(3)
+  })
+
+  it('每个文件只含该阶段记录，且记录清除等级限制（任意等级可见）', () => {
+    const { doc, early } = buildDoc()
+    const files = serializeStageBuilds(doc)
+    type FileShape = {
+      name: string
+      passives?: Array<{ id: string; level_interval?: [number, number]; weapon_set?: number; planner_stage_id?: string }>
+      skills?: Array<{
+        id: string
+        level_interval?: [number, number]
+        support_skills?: Array<{ id: string; level_interval?: [number, number] }>
+        planner_stage_id?: string
+      }>
+      inventory_slots?: Array<{
+        inventory_id: string
+        level_interval?: [number, number]
+        planner_stage_id?: string
+        unique_name?: string
+      }>
+      planner: { stages: Array<{ id: string; level_interval: [number, number] }> }
+    }
+    const earlyFile = files[0].file as unknown as FileShape
+    expect(earlyFile.name).toContain('开荒')
+    expect(earlyFile.name).toContain('Lv1-20')
+    expect(earlyFile.planner.stages).toHaveLength(1)
+    expect(earlyFile.planner.stages[0].id).toBe(early.id)
+    expect(earlyFile.planner.stages[0].level_interval).toEqual([1, 20])
+    expect((earlyFile.passives ?? []).map((p) => p.id).sort()).toEqual([shared, 'dexterity46'].sort())
+    for (const passive of earlyFile.passives ?? []) {
+      expect(passive).not.toHaveProperty('level_interval')
+      expect(passive.planner_stage_id).toBe(early.id)
+    }
+    expect((earlyFile.skills ?? []).map((s) => s.id)).toEqual([gemA])
+    expect(earlyFile.skills?.[0]).not.toHaveProperty('level_interval')
+    expect(earlyFile.skills?.[0].support_skills?.[0].id).toBe(supportA)
+    expect(earlyFile.skills?.[0].support_skills?.[0]).not.toHaveProperty('level_interval')
+    expect(earlyFile.inventory_slots).toHaveLength(1)
+    expect(earlyFile.inventory_slots?.[0]).toMatchObject({
+      inventory_id: 'Weapon1',
+      planner_stage_id: early.id,
+      unique_name: '某武器',
+    })
+    expect(earlyFile.inventory_slots?.[0]).not.toHaveProperty('level_interval')
+
+    const midFile = files[1].file as unknown as FileShape
+    expect(midFile.name).toContain('过渡')
+    expect(midFile.name).toContain('Lv21-60')
+    expect((midFile.skills ?? []).map((s) => s.id)).toEqual([gemB])
+    expect(midFile.skills?.[0]).not.toHaveProperty('level_interval')
+    expect(midFile.passives ?? []).toEqual([])
+    expect(midFile.inventory_slots ?? []).toEqual([])
+
+    const lateFile = files[2].file as unknown as FileShape
+    expect((lateFile.passives ?? []).map((p) => p.id)).toEqual([shared])
+    expect(lateFile.passives?.[0]).not.toHaveProperty('level_interval')
+    expect(lateFile.passives?.[0].weapon_set).toBe(2)
+    expect(lateFile.skills ?? []).toEqual([])
+  })
+
+  it('跨阶段共用天赋不合并，各阶段文件保留武器组且不写等级区间', () => {
+    const { doc } = buildDoc()
+    const files = serializeStageBuilds(doc)
+    type Passive = { id: string; level_interval?: [number, number]; weapon_set?: number; planner_shared_stages?: string[] }
+    const early = (files[0].file as { passives: Passive[] }).passives.find((p) => p.id === shared)
+    const late = (files[2].file as { passives: Passive[] }).passives.find((p) => p.id === shared)
+    expect(early).not.toHaveProperty('level_interval')
+    expect(early?.weapon_set).toBe(1)
+    expect(late).not.toHaveProperty('level_interval')
+    expect(late?.weapon_set).toBe(2)
+    expect(early?.planner_shared_stages).toBeUndefined()
+    expect(late?.planner_shared_stages).toBeUndefined()
+  })
+
+  it('每个阶段文件可单独重新打开，阶段归属与记录完整', () => {
+    const { doc, early, late } = buildDoc()
+    const files = serializeStageBuilds(doc)
+    const restoredEarly = normalizeDocument(JSON.parse(JSON.stringify(files[0].file)) as unknown)
+    expect(restoredEarly.planner.stages).toHaveLength(1)
+    expect(restoredEarly.planner.stages[0].level_interval).toEqual([1, 20])
+    const stageId = restoredEarly.planner.stages[0].id
+    expect(stageId).toBe(early.id)
+    expect(stageEntries(restoredEarly, stageId)?.passives.map((p) => p.id).sort()).toEqual([shared, 'dexterity46'].sort())
+    expect(stageEntries(restoredEarly, stageId)?.skills[0].skill.id).toBe(gemA)
+    expect(stageEntries(restoredEarly, stageId)?.slots).toHaveLength(1)
+
+    const restoredLate = normalizeDocument(JSON.parse(JSON.stringify(files[2].file)) as unknown)
+    const lateStageId = restoredLate.planner.stages[0].id
+    expect(lateStageId).toBe(late.id)
+    expect(restoredLate.passives).toHaveLength(1)
+    expect(restoredLate.passives[0]).toMatchObject({ id: shared, weapon_set: 2 })
+    expect(restoredLate.passives[0]).not.toHaveProperty('level_interval')
+  })
+
+  it('长标题不会截掉文件名里的等级范围，同名阶段自动编号避免覆盖', () => {
+    const doc = createDefaultDocument()
+    doc.name = '一个非常非常长的BD标题用来测试文件名长度限制是否会把等级范围截掉导致分不清阶段'
+    doc.planner.stages[1].name = doc.planner.stages[0].name
+    doc.planner.stages[1].level_interval = [...doc.planner.stages[0].level_interval] as [number, number]
+    const files = serializeStageBuilds(doc)
+    expect(files[0].fileName).toContain('Lv1-20')
+    expect(files[1].fileName).toContain('Lv1-20')
+    expect(files[0].fileName).not.toBe(files[1].fileName)
+    expect(files.every((item) => item.fileName.endsWith('.build'))).toBe(true)
+    expect(files.every((item) => item.fileName.length <= 80)).toBe(true)
+  })
+
+  it('升华技能派生的技能组同样不写等级区间', () => {
+    const doc = createDefaultDocument()
+    const stage = doc.planner.stages[0]
+    const ascendancy = 'Metadata/Items/Gem/SkillGemAscendancyUnboundAvatar'
+    const skillId = addSkill(doc, stage.id, ascendancy)!
+    addSupport(doc, skillId, gemA)
+    const files = serializeStageBuilds(doc)
+    type SkillFile = { skills: Array<{ id: string; level_interval?: [number, number]; planner_linked_from?: string }> }
+    const skills = (files[0].file as unknown as SkillFile).skills
+    expect(skills).toHaveLength(2)
+    expect(skills[1]).toMatchObject({ id: gemA, planner_linked_from: ascendancy })
+    expect(skills[1]).not.toHaveProperty('level_interval')
   })
 })
 

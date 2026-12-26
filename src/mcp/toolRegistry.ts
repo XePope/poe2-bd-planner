@@ -27,6 +27,7 @@ import {
   patchStage,
   patchSupport,
   serializeBuild,
+  serializeStageBuilds,
   setAscendancy,
   setClass,
   setInfo,
@@ -97,7 +98,7 @@ export interface ToolDeps {
   markSaved: (id: string, path: string) => void
   readFile: (path: string) => Promise<string>
   writeFile: (path: string, content: string) => Promise<void>
-  download: (doc: BuildDocument) => void
+  download: (doc: BuildDocument, mode?: 'single' | 'stage') => void
 }
 
 export const DOMAINS = ['build', 'info', 'stage', 'passive', 'skill', 'equipment', 'catalog'] as const
@@ -344,11 +345,19 @@ async function buildTools(
         return success(deps, buildId, { path, bytes: content.length })
       })
     }
-    case 'export':
-      return read(deps, request, buildId, (doc) => {
-        if (!request.dry_run) deps.download(doc)
-        return { name: doc.name, downloaded: !request.dry_run }
-      })
+    case 'export': {
+      const mode = str(arg(request, 'mode')) || 'single'
+      if (mode === 'single') {
+        return read(deps, request, buildId, (doc) => {
+          if (!request.dry_run) deps.download(doc)
+          return { name: doc.name, downloaded: !request.dry_run }
+        })
+      }
+      if (mode !== 'stage') {
+        return failure(deps, buildId, { code: 'INVALID_ARG', message: 'mode 只能是 single 或 stage', field: 'mode' })
+      }
+      return exportStageBuilds(request, deps, buildId)
+    }
     case 'validate':
       return read(deps, request, buildId, (doc) => ({ issues: validateDoc(doc, deps) }))
     case 'select': {
@@ -367,6 +376,36 @@ async function buildTools(
     default:
       return unknownAction(deps, buildId, action)
   }
+}
+
+async function exportStageBuilds(
+  request: ToolRequest,
+  deps: ToolDeps,
+  buildId: string,
+): Promise<Envelope> {
+  const doc = deps.getDoc(buildId)
+  if (!doc) return failure(deps, buildId, { code: 'BUILD_NOT_FOUND', message: `找不到 build：${buildId}`, field: 'build_id' })
+  const stale = checkRevision(deps, request, buildId)
+  if (stale) return failure(deps, buildId, stale)
+  const builds = serializeStageBuilds(doc)
+  const dir = str(arg(request, 'dir') || arg(request, 'path')).trim()
+  const files = builds.map((item) => ({
+    stage_id: item.stageId,
+    name: (item.file.name as string | undefined) ?? item.fileName,
+    file: item.fileName,
+  }))
+  if (!dir) {
+    if (!request.dry_run) deps.download(doc, 'stage')
+    return success(deps, buildId, { mode: 'stage', files, downloaded: !request.dry_run })
+  }
+  const sep = dir.includes('\\') ? '\\' : '/'
+  const base = dir.endsWith('\\') || dir.endsWith('/') ? dir : `${dir}${sep}`
+  if (!request.dry_run) {
+    for (const item of builds) {
+      await deps.writeFile(`${base}${item.fileName}`, JSON.stringify(item.file, null, 2))
+    }
+  }
+  return success(deps, buildId, { mode: 'stage', dir, files, written: !request.dry_run })
 }
 
 function validateDoc(doc: BuildDocument, deps: ToolDeps): Array<{ path: string; id: string; issues: string[] }> {

@@ -1,0 +1,10 @@
+# Rust 依赖库在 panic/断言文本里用 file!() 写入编译期的绝对路径。
+# strip 只去符号表，去不掉这些字符串常量；用 remap 在编译期替换前缀。
+#
+# 复制为同目录下的 config.toml，把 <你的用户名> 换成当前机器的 Windows 用户名。
+# config.toml 含本机用户名，已加入 .gitignore，不会提交到仓库。
+[build]
+rustflags = [
+  "--remap-path-prefix=C:/Users/<你的用户名>=<home>",
+  "--remap-path-prefix=C:\\Users\\<你的用户名>=<home>",
+]

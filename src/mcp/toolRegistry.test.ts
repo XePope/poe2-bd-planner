@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readGameCache } from '../data/loadGameData'
-import { createDefaultDocument, serializeBuild, type BuildDocument } from '../model/document'
+import { addSkill, createDefaultDocument, serializeBuild, type BuildDocument } from '../model/document'
 import { createRegistry } from '../model/buildRegistry'
 import { executeTool, type Envelope, type ToolDeps, type ToolRequest } from './toolRegistry'
 
@@ -108,6 +108,31 @@ describe('MCP 工具注册表', () => {
     expect(opened.ok).toBe(true)
     expect(data<{ name: string }>(opened).name).toBe('回归 BD')
     expect(deps.activeId()).not.toBe(buildId)
+  })
+
+  it('build.export 的 stage 模式按阶段写出 N 个文件，dry_run 不落盘', async () => {
+    const { deps, files } = makeDeps()
+    const doc = deps.getDoc(null)!
+    addSkill(doc, doc.planner.stages[0].id, 'Metadata/Items/Gems/SkillGemFireball')
+
+    const dry = await executeTool('build', req('export', { mode: 'stage', dir: 'D:/out' }, { dry_run: true }), deps)
+    expect(dry.ok).toBe(true)
+    expect(files.size).toBe(0)
+
+    const exported = await executeTool('build', req('export', { mode: 'stage', dir: 'D:/out' }), deps)
+    expect(exported.ok).toBe(true)
+    const payload = data<{ files: Array<{ file: string; stage_id: string }>; written: boolean }>(exported)
+    expect(payload.files).toHaveLength(3)
+    expect(payload.written).toBe(true)
+    expect(files.size).toBe(3)
+    const firstPath = 'D:/out/未命名 BD - 开荒 Lv1-20.build'
+    expect(files.has(firstPath)).toBe(true)
+    const parsed = JSON.parse(files.get(firstPath) ?? '{}') as {
+      skills: Array<{ id: string; level_interval?: [number, number] }>
+    }
+    expect(parsed.skills).toHaveLength(1)
+    expect(parsed.skills[0]).toMatchObject({ id: 'Metadata/Items/Gems/SkillGemFireball' })
+    expect(parsed.skills[0]).not.toHaveProperty('level_interval')
   })
 
   it('info 写入与校验：set_class 需 confirm', async () => {

@@ -157,6 +157,3 @@ npm run build:exe
 ## 页面怎么用这份缓存
 
 `src/data/loadGameData.ts` 在启动时读入缓存。角色列表、天赋树和中文都来自这里，不再请求 `data/*.json`。天赋页的「天赋效果」列表也读这份缓存里的节点词缀和译文：英文原文与译文按同一条 stat 配对，各自合并本语言的数值。改变更文本只需重跑 `npm run locale` 与 `npm run cache`，页面逻辑不用改。
-
-
-

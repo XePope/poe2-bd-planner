@@ -35,3 +35,6 @@ desktop.ini
 
 # Agent 工作记忆
 .workbuddy/
+
+# 本机编译路径配置（含 Windows 用户名，按机器单独配置；见 .cargo/config.toml.example）
+.cargo/config.toml

@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { readGameCache } from '../data/loadGameData'
-import { downloadOfficialBuild } from '../model/officialBuild'
+import { downloadOfficialBuild, downloadStageBuilds } from '../model/officialBuild'
 import { useBuildStore } from '../store/buildStore'
 import { executeTool, type Envelope, type ToolDeps, type ToolRequest } from './toolRegistry'
 
@@ -36,7 +36,7 @@ function depsFromStore(): ToolDeps {
     markSaved: (id, path) => useBuildStore.getState().markSaved(id, path),
     readFile: (path) => invoke<string>('mcp_read_file', { path }),
     writeFile: (path, content) => invoke<void>('mcp_write_file', { path, content }),
-    download: (doc) => downloadOfficialBuild(doc),
+    download: (doc, mode) => (mode === 'stage' ? downloadStageBuilds(doc) : downloadOfficialBuild(doc)),
   }
 }
 

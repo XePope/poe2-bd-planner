@@ -1350,3 +1350,84 @@ function serializeSlot(slot: BuildInventorySlot): BuildInventorySlot {
 export function fileNameFromTitle(title: string): string {
   return `${(title || 'bd').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80)}.build`
 }
+
+export interface StageBuildFile {
+  stageId: string
+  fileName: string
+  file: Record<string, unknown>
+}
+
+function stageFileTitle(title: string, stage: PlannerStage): string {
+  // 单段截短，保证拼接后的整体不超过 fileNameFromTitle 的 80 字上限，文件名里的等级范围不会被截掉。
+  const head = (title || '未命名 BD').replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 32) || '未命名 BD'
+  const name = (stage.name || '阶段').replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 20) || '阶段'
+  return `${head} - ${name} Lv${stage.level_interval[0]}-${stage.level_interval[1]}`
+}
+
+/**
+ * 按阶段拆成单阶段文件，每个文件都是完整的 .build。
+ * 文件只包含该阶段可见的记录，并清掉每条记录的 level_interval：省略即不限等级，
+ * 游戏中任意等级打开都能看到该阶段的全部内容。标题和 planner 阶段保留原等级范围，仅用于辨认和重新打开。
+ * 跨阶段共用的天赋不合并，游戏中打开对应阶段文件即可。
+ */
+export function serializeStageBuilds(doc: BuildDocument): StageBuildFile[] {
+  const used = new Set<string>()
+  return doc.planner.stages.map((stage) => {
+    const entries = stageEntries(doc, stage.id)
+    const seen = new Set<string>()
+    const passives = (entries?.passives ?? [])
+      .filter((passive) => {
+        if (seen.has(passive.id)) {
+          return false
+        }
+        seen.add(passive.id)
+        return true
+      })
+      .map((passive) => {
+        const row: BuildPassive = { ...cloneRecord(passive), planner_stage_id: stage.id }
+        delete row.level_interval
+        return row
+      })
+    const skills = (entries?.skills ?? []).map((row) => {
+      const skill: BuildSkill = { ...cloneRecord(row.skill), planner_stage_id: stage.id }
+      delete skill.level_interval
+      if (skill.support_skills?.length) {
+        skill.support_skills = skill.support_skills.map((support) => {
+          const copy: BuildSupport = { ...cloneRecord(support) }
+          delete copy.level_interval
+          return copy
+        })
+      }
+      return skill
+    })
+    const inventory_slots = (entries?.slots ?? []).map((slot) => {
+      const copy: BuildInventorySlot = { ...cloneRecord(slot), planner_stage_id: stage.id }
+      delete copy.level_interval
+      return copy
+    })
+    const title = stageFileTitle(doc.name, stage)
+    const single: BuildDocument = {
+      ...doc,
+      name: title,
+      passives,
+      skills,
+      inventory_slots,
+      planner: {
+        class: doc.planner.class,
+        stages: [cloneRecord(stage)],
+      },
+    }
+    let fileName = fileNameFromTitle(title)
+    let suffix = 2
+    while (used.has(fileName.toLowerCase())) {
+      fileName = fileNameFromTitle(`${title} (${suffix})`)
+      suffix += 1
+    }
+    used.add(fileName.toLowerCase())
+    return {
+      stageId: stage.id,
+      fileName,
+      file: serializeBuild(single),
+    }
+  })
+}

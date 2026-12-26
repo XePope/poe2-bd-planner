@@ -7,6 +7,7 @@ import {
   lookupFromGame,
   normalizeDocument,
   serializeBuild,
+  serializeStageBuilds,
   type BuildDocument,
   type BuildLookup,
 } from './document'
@@ -48,4 +49,16 @@ export function downloadOfficialBuild(doc: BuildDocument): void {
   link.download = fileNameFromTitle(doc.name)
   link.click()
   URL.revokeObjectURL(link.href)
+}
+
+export function downloadStageBuilds(doc: BuildDocument): void {
+  for (const item of serializeStageBuilds(doc)) {
+    const blob = new Blob([JSON.stringify(item.file, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = item.fileName
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  }
 }

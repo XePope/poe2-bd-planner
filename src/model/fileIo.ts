@@ -1,4 +1,4 @@
-import { fileNameFromTitle, serializeBuild, type BuildDocument } from './document'
+import { fileNameFromTitle, serializeBuild, serializeStageBuilds, type BuildDocument } from './document'
 
 /**
  * 文件读写策略：网页与桌面对「打开 / 保存」有本质差异——
@@ -15,11 +15,20 @@ export interface OpenedBuild {
   path: string | null
 }
 
+export interface StageExportOutcome {
+  result: SaveResult
+  count: number
+  /** 桌面端为所选目录；网页端为 null。 */
+  dir: string | null
+}
+
 export interface FileIo {
   /** 打开一个 .build，返回文本与路径；取消返回 null。 */
   openBuild(): Promise<OpenedBuild | null>
   /** 保存：桌面写回 path（没有则弹框）；网页下载。 */
   saveBuild(doc: BuildDocument, path: string | null): Promise<{ result: SaveResult; path: string | null }>
+  /** 按阶段拆成 N 个 .build：桌面选目录后写入，网页逐个下载。 */
+  exportStageBuilds(doc: BuildDocument): Promise<StageExportOutcome>
 }
 
 function readViaFileInput(): Promise<{ text: string; name: string } | null> {
@@ -73,6 +82,21 @@ const webFileIo: FileIo = {
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
     return { result: 'downloaded', path: null }
   },
+  async exportStageBuilds(doc) {
+    const builds = serializeStageBuilds(doc)
+    for (const item of builds) {
+      const blob = new Blob([JSON.stringify(item.file, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = item.fileName
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    }
+    return { result: 'downloaded', count: builds.length, dir: null }
+  },
 }
 
 const desktopFileIo: FileIo = {
@@ -96,6 +120,22 @@ const desktopFileIo: FileIo = {
     }
     await invoke('mcp_write_file', { path: target, content })
     return { result: 'saved', path: target }
+  },
+  async exportStageBuilds(doc) {
+    const { open } = await import('@tauri-apps/plugin-dialog')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const dir = await open({ multiple: false, directory: true, title: '选择按阶段导出的文件夹' })
+    if (typeof dir !== 'string' || !dir) return { result: 'cancelled', count: 0, dir: null }
+    const builds = serializeStageBuilds(doc)
+    const sep = dir.includes('\\') ? '\\' : '/'
+    const base = dir.endsWith('\\') || dir.endsWith('/') ? dir : `${dir}${sep}`
+    for (const item of builds) {
+      await invoke('mcp_write_file', {
+        path: `${base}${item.fileName}`,
+        content: JSON.stringify(item.file, null, 2),
+      })
+    }
+    return { result: 'saved', count: builds.length, dir }
   },
 }
 
