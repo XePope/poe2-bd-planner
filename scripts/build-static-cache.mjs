@@ -56,6 +56,39 @@ async function writeJson(file, value) {
   }
 }
 
+/** tree-core 规范化会丢掉变体字段和空白占位标记，缓存里补回去供升华选择使用。 */
+function attachVariantData(tree, raw) {
+  const overrides = raw?.skillOverrides && typeof raw.skillOverrides === 'object' ? raw.skillOverrides : {}
+  for (const rawNode of Object.values(raw?.nodes ?? {})) {
+    if (!rawNode || typeof rawNode !== 'object') continue
+    const skill = Number(rawNode.skill)
+    const node = tree.nodes[skill]
+    if (!node) continue
+    if (typeof rawNode.id === 'string' && rawNode.id.includes('BlankNotable')) {
+      node.warbandPlaceholder = true
+    }
+    if (!rawNode.isMultipleChoiceVariant || !Array.isArray(rawNode.variantEffects)) continue
+    node.isMultipleChoiceVariant = true
+    node.variantEffects = rawNode.variantEffects.map((effect) => ({
+      effect: Number(effect.effect),
+      stats: Array.isArray(effect.stats) ? effect.stats.map(String) : [],
+      ...(effect.grantedSkill ? { grantedSkill: effect.grantedSkill } : {}),
+    }))
+    node.variantChoices = node.variantEffects.map((effect) => {
+      const override = overrides[String(effect.effect)] ?? {}
+      return {
+        id: effect.effect,
+        name: String(override.name ?? ''),
+        icon: String(override.icon ?? ''),
+        stats: Array.isArray(override.stats) ? override.stats.map(String) : effect.stats,
+        ...(override.grantedSkill ? { grantedSkill: override.grantedSkill } : effect.grantedSkill ? { grantedSkill: effect.grantedSkill } : {}),
+        ...(override.flavourText ? { flavourText: override.flavourText } : {}),
+      }
+    })
+  }
+  return tree
+}
+
 function labelSet(value) {
   if (!value || typeof value !== 'object') return { classes: {}, ascendancies: {} }
   return {
@@ -151,7 +184,7 @@ try {
     const manifestInfo = present.find((item) => item.id === 'manifest')
     const manifest = manifestInfo ? await readJson(inputs.manifest) : null
     const version = manifest && typeof manifest.treeVersion === 'string' ? manifest.treeVersion : '0_5'
-    const tree = normalizeGggTree(raw, version)
+    const tree = attachVariantData(normalizeGggTree(raw, version), raw)
     const passiveIds = indexPassiveIds(raw)
     const nodeCount = Object.keys(tree.nodes).length
     log(`  ${nodeCount} 个节点，${tree.classes.length} 个职业，${Object.keys(passiveIds.byPassiveId).length} 个 PassiveSkills id`)

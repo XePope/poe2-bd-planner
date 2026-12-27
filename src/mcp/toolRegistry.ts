@@ -589,7 +589,7 @@ function passiveTools(
       const id = selectedStageId(doc, request)
       if (!stageOf(doc, id)) return fail('STAGE_NOT_FOUND', `阶段不存在：${id}`, 'stage_id')
       const rows = stageEntries(doc, id)?.passives ?? []
-      const allocation = allocationFromPassives(rows, lookup(deps))
+      const allocation = allocationFromPassives(rows, lookup(deps), deps.game.tree ?? undefined)
       const points = deps.game.tree
         ? countPoints(deps.game.tree, allocation)
         : { passive: 0, ascendancy: 0, shared: 0, weaponSet1: 0, weaponSet2: 0, weaponSet3: 0 }
@@ -611,7 +611,7 @@ function passiveTools(
       if (!tree || !klass) return fail('ASCENDANCY_MISMATCH', '尚未选择职业', 'class')
       const table = lookup(deps)
       const ascendancy = doc.ascendancy ? table.nameByInternalId[doc.ascendancy] ?? '' : ''
-      const before = allocationFromPassives(stageEntries(doc, stageId)?.passives ?? [], table)
+      const before = allocationFromPassives(stageEntries(doc, stageId)?.passives ?? [], table, tree)
       const mode = paintModeOf(request)
       if (mode === 3 && !canUseThirdWeaponSet(doc)) {
         return fail('ASCENDANCY_MISMATCH', '武器组 III 只在决斗者的武器大师升华下开放', 'weapon_set')
@@ -653,13 +653,14 @@ function passiveTools(
         return fail('INVALID_ARG', 'scope 只能是 allocated 或 full', 'scope')
       }
       const passives = stageEntries(doc, stageId)?.passives ?? []
-      const weaponSets = allocationFromPassives(passives, lookupFromGame(tree, deps.game.passiveIds)).weaponSets
+      const allocation = allocationFromPassives(passives, lookupFromGame(tree, deps.game.passiveIds), tree)
       const result = renderTreeImage({
         tree,
         passiveIds: passives.map((p) => p.id),
         passiveIdBySkill: deps.game.passiveIds.bySkill,
         skillByPassiveId: deps.game.passiveIds.byPassiveId,
-        weaponSets,
+        weaponSets: allocation.weaponSets,
+        variantPicks: allocation.variantPicks,
         locales: deps.game.locales,
         scope,
       })

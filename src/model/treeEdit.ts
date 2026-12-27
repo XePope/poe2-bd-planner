@@ -20,19 +20,26 @@ import {
   type LevelInterval,
   type WeaponSet,
 } from './document'
+import { isWarbandPlaceholder, nodeUnlockSatisfied, reconcileVariants } from './warband'
 
 /** 天赋树库用的点亮集合。数字是节点 skill，由 PassiveSkills id 换算。 */
 export interface PassiveTreeState {
   allocatedNodes: number[]
   ascendancyNodes: number[]
   weaponSets: Record<number, WeaponSet>
+  /** 变体父节点 skill → 所选选项 skill。战争之课的战团选择记在这里。 */
+  variantPicks: Record<number, number>
 }
 
 export function emptyTree(): PassiveTreeState {
-  return { allocatedNodes: [], ascendancyNodes: [], weaponSets: {} }
+  return { allocatedNodes: [], ascendancyNodes: [], weaponSets: {}, variantPicks: {} }
 }
 
-export function allocationFromPassives(passives: readonly BuildPassive[], lookup: BuildLookup): PassiveTreeState {
+export function allocationFromPassives(
+  passives: readonly BuildPassive[],
+  lookup: BuildLookup,
+  data?: TreeData,
+): PassiveTreeState {
   const tree = emptyTree()
   for (const passive of passives) {
     const skill = lookup.skillByPassiveId[passive.id]
@@ -47,8 +54,11 @@ export function allocationFromPassives(passives: readonly BuildPassive[], lookup
         tree.weaponSets[skill] = passive.weapon_set
       }
     }
+    if (typeof passive.planner_variant === 'number' && Number.isFinite(passive.planner_variant)) {
+      tree.variantPicks[skill] = passive.planner_variant
+    }
   }
-  return tree
+  return data ? reconcileVariants(data, tree) : tree
 }
 
 /**
@@ -87,6 +97,12 @@ export function applyAllocation(
     }
     if (prior?.additional_text) {
       passive.additional_text = prior.additional_text
+    }
+    const pick = tree.variantPicks?.[skill]
+    if (typeof pick === 'number') {
+      passive.planner_variant = pick
+    } else if (!tree.variantPicks && prior?.planner_variant) {
+      passive.planner_variant = prior.planner_variant
     }
     written.push(passive)
   }
@@ -263,7 +279,7 @@ export function toggleNode(
   mode: PaintMode,
 ): PassiveTreeState {
   const node = data.nodes[skill]
-  if (!node || node.isMastery || node.classesStart?.length) {
+  if (!node || node.isMastery || node.classesStart?.length || isWarbandPlaceholder(node) || !nodeUnlockSatisfied(node, tree)) {
     return tree
   }
   if (node.ascendancyName) {
@@ -278,7 +294,7 @@ export function toggleNode(
       skill,
       ascendGraph(data, ascendancy),
     )
-    return { ...tree, ...splitAllocated(data, next, tree.weaponSets) }
+    return reconcileVariants(data, { ...tree, ...splitAllocated(data, next, tree.weaponSets) })
   }
   const next = toggleAllocationInMode(
     data,
@@ -288,7 +304,7 @@ export function toggleNode(
     mode,
     mainGraph(data, classDef.startNode),
   )
-  return { ...tree, ...splitAllocated(data, next.allocated, next.weaponSets) }
+  return reconcileVariants(data, { ...tree, ...splitAllocated(data, next.allocated, next.weaponSets) })
 }
 
 export function previewNode(
@@ -300,7 +316,7 @@ export function previewNode(
   mode: PaintMode,
 ): AllocationPreview | null {
   const node = data.nodes[skill]
-  if (!node || node.isMastery || node.classesStart?.length) {
+  if (!node || node.isMastery || node.classesStart?.length || isWarbandPlaceholder(node) || !nodeUnlockSatisfied(node, tree)) {
     return null
   }
   if (node.ascendancyName) {

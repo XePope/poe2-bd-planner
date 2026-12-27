@@ -116,13 +116,16 @@ opened.close()
 - 未实装的升华占位节点不渲染：名字含 `[DNT` 的行，以及 Name 与 Stats 皆空的行（升华盘的预留空壳），在组装时整条剔除——节点、group 成员、连线、其他节点的 in/out 引用一并清掉。涂油节点（如 Growing Peril）有名字和 stats，不受影响。升华表里名字带 `[DNT-UNUSED]` 的整行剔除。按 id 过滤会漏掉占位行。
 - 升华偏移由极坐标转笛卡尔：`offsetX = -v·sin(angle°)`，`offsetY = v·cos(angle°)`。`Ascendancy.BaseAscendancy` 指向被替代升华的 row，写成 `replaces`（内部 Id），否则 tree-core 会因找不到起点丢掉这个升华；Abyssal Lich 玩在 Lich 的盘上。
 - 职业 / 升华的节点显示覆盖来自 `ClassPassiveSkillOverrides`（`CharacterToOverrideFor`）与 `AscendancyPassiveSkillOverrides`（`AscendancyToOverrideFor`）：`SkillToOverride` 是基础节点 row，`Override` 是显示用节点 row，都按 `PassiveSkillGraphId` 换成数字 skill。写入 `classes[].overridePairs` / `ascendancies[].overridePairs`；覆盖行不在 `.psg` 布局里，要作为无 `group`、无坐标的「仅展示」节点写进 `nodes`，否则 tree-core 查不到目标，切职业 / 升华时名称、图标不会变。只保留基础节点在布局内的覆盖项。
-- `skillOverrides` 只取三个属性节点的 graphId；`jewelSlots` 取全表所有 `IsJewelSocket` 的 graphId，包括不在主树上的升华槽位。
+- `skillOverrides` 先写入三个属性节点（`normalizeGggTree` 只认这些做属性三选一），再写入变体选项行：这些行不在 `.psg` 布局里，但升华选择要靠它们的名字、图标和授予技能。`jewelSlots` 取全表所有 `IsJewelSocket` 的 graphId，包括不在主树上的升华槽位。
+- `PassiveSkills.UnlockedBy` 写成 `unlockConstraint.nodes`（选项或前置的 graphId）；`VisibleForAscendancy` 写成 `unlockConstraint.ascendancy`。`normalizeGggTree` 把它们收成 `conditional` / `unlockNodes`，未满足时节点不进场景。
+- `VariantType` 对上 `PassiveSkillVariants` 且类型名以 `Ascendancy` 开头时，节点带 `isMultipleChoiceVariant` 与 `variantEffects`。选项行没有 Stats、只有 `GrantedSkill` 时，效果写成 `Grants Skill: {技能名}`。Path Seeker 这类 VariantType 为空的节点，按同一 id 前缀的兄弟行补效果。
+- `npm run cache` 在 `normalizeGggTree` 之后把 `isMultipleChoiceVariant`、`variantEffects`、选项详情和 `BlankNotable` 的 `warbandPlaceholder` 补回缓存。选项图标由 `skillOverrides` 进入 `npm run icons`。
 
 产出结构与 GGG 官方 `data.json` 兼容，直接交给 `normalizeGggTree`。版本更新后如形状变化，按第 3 节骨架读 `.psg`，看解析是否耗尽文件，再逐步核对节点、flags、连线数量。
 
 ## 5. 中文、宝石、图标与立绘
 
-- **中文**：简体名字取国服 `data/balance/simplified chinese/passiveskills.datc64`，繁体名字取国际服 `data/balance/traditional chinese/passiveskills.datc64`；效果描述读各自客户端 CSD 的 `Simplified Chinese` / `Traditional Chinese` 段。国服关闭时只收繁体。
+- **中文**：简体名字取国服 `data/balance/simplified chinese/passiveskills.datc64`，繁体名字取国际服 `data/balance/traditional chinese/passiveskills.datc64`；效果描述读各自客户端 CSD 的 `Simplified Chinese` / `Traditional Chinese` 段。国服关闭时只收繁体。`skillOverrides` 里的变体选项名字和效果一并抽取。`Grants Skill: {英文名}` 按 `BaseItemTypes.Id` 对齐简体、繁体物品名，不能按行号对齐，因为国服与国际服行数和顺序不同。
 - **繁中缺译补全**：繁中表里 `Name` 与英文名相同或不含汉字的行是客户端未翻译，`npm run locale` 会把它们写进 `data/locale-missing.json`，再从 poe2db.tw 的 `tw/<英文名以下划线连接>` 页面取 `<title>` 里的繁中名，按节点 `id` 与 `skill` 双重校验后写入 `data/locale-overrides.json`，并合并进繁体语言包。已收录条目不重复请求；抓取失败只警告、不中断构建，界面保持英文。离线构建用 `npm run locale -- --no-fetch`，之后可单独跑 `npm run locale:overrides` 再重跑 `locale`。目前补全的 7 条都是剧情奖励节点（如 `Tattoo of Ngamahu` → 拿瑪乎的刺青）。这个链路只补名称，不补效果描述；描述仍以客户端 CSD 为准。
 - **宝石**：id 用 `BaseItemTypes.Id`；是否宝石由国际服 `SkillGems` 决定；种类来自 `GemType`，切割分类与等阶来自 `CraftingTypes`、`CraftingLevel`，分类名来自 `SkillCraftingData`；图标路径走 `BaseItemTypes.ItemVisualIdentity → ItemVisualIdentity.DDSFile`。占位名匹配 `[DNT`、`Coming Soon`、`Playtest`、`Removed Skill` 的行会跳过。简体名取国服 `simplified chinese` 表、繁体名取国际服 `traditional chinese` 表；国服与国际服行数不同，简体按内容 Id 对齐而不是行号，缺译文退回英文。
 - **图标**：从天赋树和宝石目录收集所有 `Art/...` 路径，替换扩展名为 `.dds`，解码成 PNG 写入 `data/icons`。`data/icons/Art` 下的 webp 只在图标重建时清理，不碰 `data/icons/centre`。

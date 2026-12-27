@@ -41,6 +41,12 @@ function collectIcons(tree: TreeData): string[] {
         paths.add(option.icon)
       }
     }
+    const choices = (node as { variantChoices?: Array<{ icon?: string }> }).variantChoices ?? []
+    for (const choice of choices) {
+      if (choice.icon) {
+        paths.add(choice.icon)
+      }
+    }
   }
   return [...paths]
 }

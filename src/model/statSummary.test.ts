@@ -100,7 +100,7 @@ describe.skipIf(!data)('collectActiveStats 真实数据', () => {
       data,
       null,
       '',
-      { allocatedNodes: skills, ascendancyNodes: [], weaponSets: {} },
+      { allocatedNodes: skills, ascendancyNodes: [], weaponSets: {}, variantPicks: {} },
       locale,
     )
     expect(stats).toHaveLength(1)
@@ -118,7 +118,7 @@ describe.skipIf(!data)('collectActiveStats 真实数据', () => {
       data,
       null,
       '',
-      { allocatedNodes: [skill], ascendancyNodes: [], weaponSets: {} },
+      { allocatedNodes: [skill], ascendancyNodes: [], weaponSets: {}, variantPicks: {} },
       locale,
     )
     expect(stats.some((item) => item.text === translated)).toBe(true)
@@ -130,7 +130,7 @@ describe.skipIf(!data)('collectActiveStats 真实数据', () => {
       data,
       null,
       '',
-      { allocatedNodes: skills, ascendancyNodes: [], weaponSets: {} },
+      { allocatedNodes: skills, ascendancyNodes: [], weaponSets: {}, variantPicks: {} },
       locale,
     )
     expect(stats.length).toBeGreaterThan(0)

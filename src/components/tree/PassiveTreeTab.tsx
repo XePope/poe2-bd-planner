@@ -3,7 +3,16 @@ import { allocatedBoundsWithCentre, buildScene, classBounds, type TreeNode, type
 import { TreeView } from '@poe2-toolkit/tree-react'
 import { useGameData } from '../../data/GameDataContext'
 import { ascendancyLabel, classLabel } from '../../data/labels'
-import { nodeHaystack, presentNode } from '../../data/locale'
+import {
+  applyWarbandScene,
+  chooseWarband,
+  presentChoice,
+  presentTreeNode,
+  sceneAllocatedIds,
+  warbandChoiceIndex,
+  warbandHaystack,
+  withWarbandChoices,
+} from '../../model/warband'
 import { centreSpritesFor } from '../../data/centreArt'
 import { useTreeIcons } from '../../data/treeIcons'
 import { lookupFromGame, stageEntries } from '../../model/document'
@@ -118,8 +127,8 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
   const lookup = useMemo(() => lookupFromGame(tree, passiveIds), [tree, passiveIds])
   const ascendancy = doc.ascendancy ? lookup.nameByInternalId[doc.ascendancy] ?? '' : ''
   const allocation = useMemo(
-    () => allocationFromPassives(stage ? stageEntries(doc, stage.id)?.passives ?? [] : [], lookup),
-    [doc, stage, lookup],
+    () => allocationFromPassives(stage ? stageEntries(doc, stage.id)?.passives ?? [] : [], lookup, tree ?? undefined),
+    [doc, stage, lookup, tree],
   )
   const centreSprites = useMemo(
     () => centreSpritesFor(classDef?.name, ascendancy || undefined),
@@ -134,7 +143,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
       allocation: {
         ...(classDef ? { classId: classDef.id } : {}),
         ...(ascendancy ? { ascendId: ascendancy } : {}),
-        allocated: [...allocation.allocatedNodes, ...allocation.ascendancyNodes],
+        allocated: sceneAllocatedIds(allocation),
         weaponSets: allocation.weaponSets,
       },
     })
@@ -159,15 +168,17 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
     if (!tree || !stage) {
       return null
     }
-    return buildScene(tree, {
+    const built = applyWarbandScene(buildScene(tree, {
       allocation: {
         ...(classDef ? { classId: classDef.id } : {}),
         ...(ascendancy ? { ascendId: ascendancy } : {}),
-        allocated: [...allocation.allocatedNodes, ...allocation.ascendancyNodes],
+        allocated: sceneAllocatedIds(allocation),
         weaponSets: allocation.weaponSets,
       },
-    })
+    }), tree, allocation.variantPicks)
+    return withWarbandChoices(built, tree, allocation.variantPicks)
   }, [tree, allocation, classDef, ascendancy])
+  const warbandChoices = useMemo(() => (tree ? warbandChoiceIndex(tree) : null), [tree])
 
   // 贴纸层的视口镜像：跟随 TreeView 的平移/缩放/取景。
   const { viewport: mirrorViewport, applyFocus: mirrorFocus } = useViewportMirror(hostRef, scene)
@@ -201,8 +212,8 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
       if (!node.name || node.isMastery) {
         continue
       }
-      const shown = presentNode(tree, classDef?.id, ascendancy, node, locale)
-      const blob = nodeHaystack(tree, classDef?.id, ascendancy, node, locale).toLowerCase()
+      const shown = presentTreeNode(tree, classDef?.id, ascendancy, node, locale, allocation.variantPicks)
+      const blob = warbandHaystack(tree, classDef?.id, ascendancy, node, locale, allocation.variantPicks).toLowerCase()
       if (blob.includes(q)) {
         matched.push(shown)
         if (matched.length >= 40) {
@@ -211,7 +222,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
       }
     }
     return matched
-  }, [tree, query, classDef, ascendancy, locale])
+  }, [tree, query, classDef, ascendancy, locale, allocation.variantPicks])
 
   const highlight = useMemo(() => {
     if (!hits.length) {
@@ -227,12 +238,19 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
   const points = tree ? countPoints(tree, allocation) : null
   const levelPoints = Math.max(0, stage.level_interval[1] - 1)
   const hoverNode = hover && tree ? tree.nodes[hover.skill] : undefined
-  const hoverShown = hoverNode && tree
-    ? presentNode(tree, classDef?.id, ascendancy, hoverNode, locale)
-    : undefined
+  const hoverChoice = hover ? warbandChoices?.get(hover.skill) : undefined
+  const hoverShown = hoverChoice
+    ? {
+        ...hoverChoice.parent,
+        ...presentChoice(hoverChoice.choice, locale),
+        skill: hoverChoice.choice.id,
+      }
+    : hoverNode && tree
+      ? presentTreeNode(tree, classDef?.id, ascendancy, hoverNode, locale, allocation.variantPicks)
+      : undefined
   const startNode = tree && classDef ? tree.nodes[classDef.startNode] : undefined
   const startShown = startNode && tree
-    ? presentNode(tree, classDef?.id, ascendancy, startNode, locale)
+    ? presentTreeNode(tree, classDef?.id, ascendancy, startNode, locale, allocation.variantPicks)
     : undefined
   const preview = hover && tree && classDef
     ? previewNode(tree, classDef, ascendancy, allocation, hover.skill, paintMode)
@@ -263,6 +281,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
       passiveIdBySkill: passiveIds.bySkill,
       skillByPassiveId: passiveIds.byPassiveId,
       weaponSets: allocation.weaponSets,
+      variantPicks: allocation.variantPicks,
       classId: classDef?.id,
       locales,
       scope,
@@ -293,7 +312,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
     ? allocation.allocatedNodes
         .map((id) => tree.nodes[id])
         .filter((node): node is TreeNode => Boolean(node && (node.isNotable || node.isKeystone)))
-        .map((node) => presentNode(tree, classDef?.id, ascendancy, node, locale))
+        .map((node) => presentTreeNode(tree, classDef?.id, ascendancy, node, locale, allocation.variantPicks))
     : []
   const mergedStats = useMemo(
     () => tree ? collectActiveStats(tree, classDef?.id, ascendancy, allocation, locale) : [],
@@ -302,7 +321,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
 
   const detailNode = detailSkill != null && tree ? tree.nodes[detailSkill] : undefined
   const detailShown = detailNode && tree
-    ? presentNode(tree, classDef?.id, ascendancy, detailNode, locale)
+    ? presentTreeNode(tree, classDef?.id, ascendancy, detailNode, locale, allocation.variantPicks)
     : undefined
   const detailPassiveId = detailSkill != null ? lookup.passiveIdBySkill[detailSkill] : undefined
   const detailEntry = detailPassiveId
@@ -390,6 +409,13 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
               }}
               onNodeClick={(skill) => {
                 const mods = modifiers.current
+                const warband = warbandChoices?.get(skill)
+                if (warband) {
+                  if (!mods.shift && !mods.ctrl) {
+                    setPassive(stage.id, chooseWarband(tree, allocation, warband.parent.skill, skill))
+                  }
+                  return
+                }
                 const passiveId = lookup.passiveIdBySkill[skill]
                 // Ctrl+Shift：贴标签贴，不改点亮状态。
                 if (mods.ctrl && mods.shift) {
@@ -405,7 +431,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
                   if (!node) {
                     return
                   }
-                  const shown = presentNode(tree, classDef?.id, ascendancy, node, locale)
+                  const shown = presentTreeNode(tree, classDef?.id, ascendancy, node, locale, allocation.variantPicks)
                   const name = shown.name || node.name || `节点 ${skill}`
                   const lines = [node.name && node.name !== name ? `${name} (${node.name})` : name]
                   lines.push(`id: ${passiveId ?? '(无)'}`)
@@ -430,7 +456,11 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
                   toggleNode(tree, classDef, ascendancy, allocation, skill, paintMode),
                 )
               }}
-              onNodeDoubleClick={(skill) => setDetailSkill(skill)}
+              onNodeDoubleClick={(skill) => {
+                if (!warbandChoices?.has(skill)) {
+                  setDetailSkill(skill)
+                }
+              }}
               style={{ width: '100%', height: '100%', background: 'transparent' }}
             />
             {mirrorViewport && stage.stickers?.length ? (
@@ -516,7 +546,7 @@ export function PassiveTreeTab({ active }: { active: boolean }) {
               {(stage.stickers ?? []).map((sticker, index) => {
                 const skill = lookup.skillByPassiveId[sticker.passive_id]
                 const node = skill != null ? tree.nodes[skill] : undefined
-                const shown = node ? presentNode(tree, classDef?.id, ascendancy, node, locale) : undefined
+                const shown = node ? presentTreeNode(tree, classDef?.id, ascendancy, node, locale, allocation.variantPicks) : undefined
                 return (
                   <div
                     key={sticker.id}

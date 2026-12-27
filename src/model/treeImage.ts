@@ -12,6 +12,8 @@ import { drawRails } from './railArt'
 import { centreImagesFor, loadCentreArt, type CentreImage } from '../data/centreArt'
 import type { TreeLocale } from '../data/locale'
 import type { WeaponSet } from './document'
+import { applyWarbandScene, overlayWarbandNode, sceneAllocatedIds } from './warband'
+import type { PassiveTreeState } from './treeEdit'
 
 export type TreeImageScope = 'allocated' | 'full'
 
@@ -34,6 +36,8 @@ export interface TreeImageOptions {
   skillByPassiveId: Record<string, number>
   /** 数字 skill id → 武器组；已分配节点的外框与激活连线按组着色。 */
   weaponSets?: Record<number, WeaponSet>
+  /** 战争之课等变体选择：选项 skill 记在父节点上，用来揭开展示对应要点。 */
+  variantPicks?: Record<number, number>
   classId?: number | null
   locales?: Record<string, TreeLocale>
   scope?: TreeImageScope
@@ -143,20 +147,26 @@ function tintedFrame(image: CanvasImageSource, size: number, color: string): HTM
 
 /** 出图场景：与屏幕一样由 buildScene 给已分配节点和激活连线打武器组标记。 */
 export function buildImageScene(options: TreeImageOptions): Scene {
-  const allocated = new Set<number>()
+  const allocated: number[] = []
   for (const id of options.passiveIds) {
     const skill = options.skillByPassiveId[id]
     if (skill !== undefined) {
-      allocated.add(skill)
+      allocated.push(skill)
     }
   }
-  return buildScene(options.tree, {
+  const state: PassiveTreeState = {
+    allocatedNodes: allocated,
+    ascendancyNodes: [],
+    weaponSets: options.weaponSets ?? {},
+    variantPicks: options.variantPicks ?? {},
+  }
+  return applyWarbandScene(buildScene(options.tree, {
     allocation: {
       ...(options.classId ? { classId: options.classId } : {}),
-      allocated: [...allocated],
+      allocated: sceneAllocatedIds(state),
       ...(options.weaponSets ? { weaponSets: options.weaponSets } : {}),
     },
-  })
+  }), options.tree, options.variantPicks)
 }
 
 export function frameScene(scene: Scene, options: Pick<TreeImageOptions, 'scope' | 'classId'>): WorldRect {
@@ -444,7 +454,8 @@ function drawTreeImage(options: TreeImageOptions): {
     }
     // 没有贴图资源时（MCP 后台出图）保留文字标注，和屏幕渲染无冲突。
     if (!options.resources && node.allocated) {
-      const raw = options.tree.nodes[node.skill]?.name ?? options.passiveIdBySkill[node.skill] ?? ''
+      const rawNode = options.tree.nodes[node.skill]
+      const raw = (rawNode ? overlayWarbandNode(options.tree, rawNode, options.variantPicks).name : '') || options.passiveIdBySkill[node.skill] || ''
       ctx.fillStyle = '#f2f3f5'
       ctx.font = '12px sans-serif'
       ctx.textAlign = 'left'

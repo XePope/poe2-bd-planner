@@ -1,6 +1,7 @@
 import { classOverrideNode, type TreeData } from '@poe2-toolkit/tree-core'
 import { applyLocale, type TreeLocale } from '../data/locale'
 import type { PassiveTreeState } from './treeEdit'
+import { overlayWarbandNode } from './warband'
 
 /** 一条待合并的词缀：raw 为英文原文，localized 为同序的译文。两者来自同一条 stat 的查表结果。 */
 export interface StatEntry {
@@ -142,9 +143,10 @@ export function collectActiveStats(
     if (!node) {
       continue
     }
+    const chosen = overlayWarbandNode(data, node, allocation.variantPicks)
     const shown = classId != null
-      ? classOverrideNode(data, classId, node, ascendancy || null)
-      : node
+      ? classOverrideNode(data, classId, chosen, ascendancy || null)
+      : chosen
     const localized = applyLocale(shown, locale)
     entries.push({
       skill,

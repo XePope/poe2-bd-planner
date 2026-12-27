@@ -712,3 +712,27 @@ describe('天赋选择备注', () => {
     expect(doc.passives.every((row) => row.additional_text === undefined)).toBe(true)
   })
 })
+
+describe('planner_variant', () => {
+  it('读写战争之课的战团选择，并在跨阶段合并后按阶段还原', () => {
+    const doc = createDefaultDocument()
+    const [early, late] = doc.planner.stages
+    doc.passives.push({
+      id: 'AscendancyDuelist1StyleSelection2',
+      planner_stage_id: early.id,
+      level_interval: early.level_interval,
+      planner_variant: 19007,
+    })
+    doc.passives.push({
+      id: 'AscendancyDuelist1StyleSelection2',
+      planner_stage_id: late.id,
+      level_interval: late.level_interval,
+      planner_variant: 19993,
+    })
+    const file = serializeBuild(doc) as { passives: Array<Record<string, unknown>> }
+    expect(file.passives).toHaveLength(1)
+    expect(file.passives[0].planner_shared_variants).toEqual({ [early.id]: 19007, [late.id]: 19993 })
+    const restored = normalizeDocument(serializeBuild(doc))
+    expect(restored.passives.map((row) => row.planner_variant)).toEqual([19007, 19993])
+  })
+})

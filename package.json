@@ -21,6 +21,7 @@
     "centre": "node scripts/cache-centre.mjs",
     "mastery": "node scripts/build-mastery-art.mjs",
     "frames": "node scripts/build-node-frames.mjs",
+    "promo": "node scripts/render-promo.mjs",
     "tauri": "tauri",
     "build:exe": "tauri build"
   },

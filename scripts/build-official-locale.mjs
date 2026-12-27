@@ -158,7 +158,7 @@ function tableSchema(schema, name) {
   return picked
 }
 
-function readTable(bytes, filename, schemaTable) {
+function readTable(bytes, filename, schemaTable, allowWider = false) {
   const dat = readDatFile(filename, bytes)
   let offset = 0
   const headers = []
@@ -167,7 +167,7 @@ function readTable(bytes, filename, schemaTable) {
     headers.push(header)
     offset += getHeaderLength(header, dat)
   }
-  if (offset !== dat.rowLength) {
+  if (allowWider ? offset > dat.rowLength : offset !== dat.rowLength) {
     throw new Error(`${filename} 行宽 ${dat.rowLength}，schema 算出 ${offset}。schema 和客户端对不上。`)
   }
   const columns = {}
@@ -449,7 +449,16 @@ async function main() {
   let hantStatNodes = 0
   const samples = []
 
-  for (const node of Object.values(tree.nodes ?? {})) {
+  const localeTargets = [
+    ...Object.values(tree.nodes ?? {}),
+    ...Object.values(tree.skillOverrides ?? {}).map((override) => ({
+      skill: override.skill,
+      name: override.name,
+      stats: override.stats,
+      id: override.id,
+    })),
+  ]
+  for (const node of localeTargets) {
     const row = byGraph.get(Number(node.skill))
     if (!row) continue
     paired += 1
@@ -564,6 +573,60 @@ async function main() {
         if (name) rememberName(hantNames, item.name, name)
       }
     }
+  }
+
+  const grantLines = new Set()
+  for (const override of Object.values(tree.skillOverrides ?? {})) {
+    for (const line of override.stats ?? []) {
+      if (String(line).startsWith('Grants Skill:')) grantLines.add(String(line))
+    }
+  }
+  if (grantLines.size) {
+    const itemSchema = tableSchema(schema, 'BaseItemTypes')
+    const intlPack = await openGgpkLoader(GGPK_PATH)
+    let englishItems
+    let hantItems
+    try {
+      englishItems = readTable(await intlPack.loader.getFileContents('data/balance/baseitemtypes.datc64'), 'baseitemtypes.datc64', itemSchema, true)
+      hantItems = readTable(await intlPack.loader.getFileContents('data/balance/traditional chinese/baseitemtypes.datc64'), 'baseitemtypes.zh-Hant.datc64', itemSchema, true)
+    } finally {
+      intlPack.close()
+    }
+    let hansItems = null
+    if (CN_ENABLED) {
+      const cn = await FileLoader.create(new SteamBundleLoader(chineseClientDir()))
+      hansItems = readTable(await cn.getFileContents('data/balance/simplified chinese/baseitemtypes.datc64'), 'baseitemtypes.zh-Hans.datc64', itemSchema, true)
+    }
+    const hansById = new Map()
+    const hantById = new Map()
+    if (hansItems) {
+      for (let i = 0; i < hansItems.rows; i += 1) {
+        const id = String(hansItems.columns.Id?.[i] ?? '')
+        if (id) hansById.set(id, String(hansItems.columns.Name?.[i] ?? ''))
+      }
+    }
+    for (let i = 0; i < hantItems.rows; i += 1) {
+      const id = String(hantItems.columns.Id?.[i] ?? '')
+      if (id) hantById.set(id, String(hantItems.columns.Name?.[i] ?? ''))
+    }
+    const hansByEnglish = new Map()
+    const hantByEnglish = new Map()
+    for (let i = 0; i < englishItems.rows; i += 1) {
+      const english = String(englishItems.columns.Name?.[i] ?? '')
+      const id = String(englishItems.columns.Id?.[i] ?? '')
+      if (!english || !id) continue
+      if (hansItems) hansByEnglish.set(english, hansById.get(id) ?? '')
+      hantByEnglish.set(english, hantById.get(id) ?? '')
+    }
+    for (const line of grantLines) {
+      const english = line.match(/^Grants Skill: \{(.+)\}$/)?.[1]
+      if (!english) continue
+      const hans = hansByEnglish.get(english)
+      const hant = hantByEnglish.get(english)
+      if (hans && hasHan(hans)) rememberStat(hansStats, line, `获得技能：${hans}`)
+      if (hant && hasHan(hant)) rememberStat(hantStats, line, `獲得技能：${hant}`)
+    }
+    log(`  授予技能描述 ${grantLines.size} 条`)
   }
 
   if (CN_ENABLED) {

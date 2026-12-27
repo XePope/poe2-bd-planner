@@ -3,7 +3,8 @@
  *
  * 数据来源：
  *   - Metadata/PassiveSkillGraph.psg —— 分组中心、节点 orbit/orbitIndex、连线、orbit 标记（布局）
- *   - data/balance/passiveskills.datc64 —— Id/Name/图标/stats/flags（语义）
+ *   - data/balance/passiveskills.datc64 —— Id/Name/图标/stats/flags/UnlockedBy/VariantType（语义）
+ *   - data/balance/passiveskillvariants.datc64、passiveskillvarianttypes.datc64 —— 变体选项
  *   - data/balance/characters.datc64、ascendancy.datc64 —— 职业与升华
  *   - data/balance/stats.datc64 + statdescriptions.csd —— 英文效果描述
  *   - .cache/official-locale/schema.min.json —— dat 表结构
@@ -76,6 +77,26 @@ function readTable(bytes, filename, schemaTable) {
   }
   if (offset !== dat.rowLength) {
     throw new Error(`${filename} 行宽 ${dat.rowLength}，schema 算出 ${offset}`)
+  }
+  const cols = {}
+  for (const header of headers) {
+    if (header.name) cols[header.name] = readColumn(header, dat)
+  }
+  return { cols, rows: dat.rowCount }
+}
+
+/** 客户端行宽可能比 schema 多出末尾列；前缀列偏移不变，只取已命名列。 */
+function readTablePrefix(bytes, filename, schemaTable) {
+  const dat = readDatFile(filename, bytes)
+  let offset = 0
+  const headers = []
+  for (const column of schemaTable.columns) {
+    const header = { name: column.name || '', offset, type: colType(column) }
+    headers.push(header)
+    offset += getHeaderLength(header, dat)
+  }
+  if (offset > dat.rowLength) {
+    throw new Error(`${filename} schema 行宽 ${offset} 超过实际 ${dat.rowLength}`)
   }
   const cols = {}
   for (const header of headers) {
@@ -236,8 +257,12 @@ try {
   const masteryArtBytes = await loader.loader.tryGetFileContents('data/balance/passiveskilltreemasteryart.datc64')
   const classOverrideBytes = await loader.loader.tryGetFileContents('data/balance/classpassiveskilloverrides.datc64')
   const ascOverrideBytes = await loader.loader.tryGetFileContents('data/balance/ascendancypassiveskilloverrides.datc64')
-  if (!graphBytes || !charsBytes || !ascBytes || !masteryGroupsBytes || !masteryArtBytes || !classOverrideBytes || !ascOverrideBytes) {
-    throw new Error('GGPK 缺少天赋图、职业表、升华表、覆盖表或专精美术表')
+  const variantBytes = await loader.loader.tryGetFileContents('data/balance/passiveskillvariants.datc64')
+  const variantTypeBytes = await loader.loader.tryGetFileContents('data/balance/passiveskillvarianttypes.datc64')
+  const skillGemBytes = await loader.loader.tryGetFileContents('data/balance/skillgems.datc64')
+  const baseItemBytes = await loader.loader.tryGetFileContents('data/balance/baseitemtypes.datc64')
+  if (!graphBytes || !charsBytes || !ascBytes || !masteryGroupsBytes || !masteryArtBytes || !classOverrideBytes || !ascOverrideBytes || !variantBytes || !variantTypeBytes) {
+    throw new Error('GGPK 缺少天赋图、职业表、升华表、覆盖表、专精美术表或变体表')
   }
   loader.close()
   loader = null
@@ -265,6 +290,14 @@ try {
   const masteryArt = readTable(asBuffer(masteryArtBytes), 'passiveskilltreemasteryart.datc64', tableSchema(schema, 'PassiveSkillTreeMasteryArt'))
   const classOverrides = readTable(asBuffer(classOverrideBytes), 'classpassiveskilloverrides.datc64', tableSchema(schema, 'ClassPassiveSkillOverrides'))
   const ascOverrides = readTable(asBuffer(ascOverrideBytes), 'ascendancypassiveskilloverrides.datc64', tableSchema(schema, 'AscendancyPassiveSkillOverrides'))
+  const variants = readTable(asBuffer(variantBytes), 'passiveskillvariants.datc64', tableSchema(schema, 'PassiveSkillVariants'))
+  const variantTypes = readTable(asBuffer(variantTypeBytes), 'passiveskillvarianttypes.datc64', tableSchema(schema, 'PassiveSkillVariantTypes'))
+  const skillGems = skillGemBytes
+    ? readTablePrefix(asBuffer(skillGemBytes), 'skillgems.datc64', tableSchema(schema, 'SkillGems'))
+    : null
+  const baseItems = baseItemBytes
+    ? readTablePrefix(asBuffer(baseItemBytes), 'baseitemtypes.datc64', tableSchema(schema, 'BaseItemTypes'))
+    : null
 
   // PassiveSkills.MasteryGroup -> PassiveSkillMasteryGroups.Art -> PassiveSkillTreeMasteryArt.ActiveEffectImage
   const effectImageByRow = new Map()
@@ -300,6 +333,77 @@ try {
   }
   log(`  PassiveSkills ${passives.rows} 行，可用 graphId ${byGraph.size}`)
 
+  const variantTypeById = new Map()
+  for (let i = 0; i < variantTypes.rows; i += 1) {
+    const id = String(variantTypes.cols.Id?.[i] ?? '')
+    if (id) variantTypeById.set(id, i)
+  }
+  const variantsByType = new Map()
+  for (let i = 0; i < variants.rows; i += 1) {
+    const type = variants.cols.Type?.[i]
+    const row = variants.cols.Variant?.[i]
+    if (type == null || type < 0 || row == null || row < 0) continue
+    if (!variantsByType.has(type)) variantsByType.set(type, [])
+    variantsByType.get(type).push(row)
+  }
+  function variantTypeOf(index) {
+    const typed = passives.cols.VariantType?.[index]
+    const typeId = typed != null && typed >= 0 ? String(variantTypes.cols.Id?.[typed] ?? '') : ''
+    if (typed != null && typed >= 0 && typeId.startsWith('Ascendancy')) return typed
+    // Path Seeker 的 Id 等于变体类型名，但本行 VariantType 为空，选项也不在 PassiveSkillVariants 里。
+    const typeFromId = variantTypeById.get(String(passives.cols.Id?.[index] ?? ''))
+    if (typeFromId != null && String(variantTypes.cols.Id?.[typeFromId] ?? '').startsWith('Ascendancy')) return typeFromId
+    return null
+  }
+  function variantMemberRows(index, type) {
+    const listed = variantsByType.get(type) ?? []
+    if (listed.length) return listed
+    const parentId = String(passives.cols.Id?.[index] ?? '')
+    const stem = parentId.replace(/Choice_?$/, '')
+    if (!stem || stem === parentId) return []
+    const members = []
+    for (let i = index + 1; i < passives.rows; i += 1) {
+      const id = String(passives.cols.Id?.[i] ?? '')
+      if (!id.startsWith(stem)) break
+      const stats = passives.cols.Stats?.[i]
+      const hasStats = Array.isArray(stats) && stats.some((row) => row != null)
+      if (!hasStats && (passives.cols.GrantedSkill?.[i] == null || passives.cols.GrantedSkill[i] < 0)) continue
+      members.push(i)
+    }
+    return members
+  }
+  function variantEffectsOf(index) {
+    const type = variantTypeOf(index)
+    if (type == null) return null
+    const effects = []
+    for (const row of variantMemberRows(index, type)) {
+      const effect = Number(passives.cols.PassiveSkillGraphId?.[row] ?? 0)
+      if (!effect) continue
+      const granted = grantedSkillOf(row)
+      const stats = statsAt(row)
+      const entry = {
+        effect,
+        stats: stats.length || !granted ? stats : [`Grants Skill: {${granted.typeLine}}`],
+      }
+      if (granted) entry.grantedSkill = granted
+      effects.push(entry)
+    }
+    return effects.length ? effects : null
+  }
+  function unlockConstraintOf(index) {
+    const unlocked = passives.cols.UnlockedBy?.[index]
+    const nodes = Array.isArray(unlocked)
+      ? unlocked.map((row) => Number(passives.cols.PassiveSkillGraphId?.[row] ?? 0)).filter(Boolean)
+      : []
+    const ascRow = passives.cols.VisibleForAscendancy?.[index]
+    const ascendancy = ascRow != null && ascRow >= 0 ? String(asc.cols.Id?.[ascRow] ?? '') : ''
+    if (!nodes.length && !ascendancy) return null
+    return {
+      ...(nodes.length ? { nodes } : {}),
+      ...(ascendancy ? { ascendancy } : {}),
+    }
+  }
+
   log('[4/5] 渲染英文效果描述')
   const enChain = [
     buildStatIndex(syntheticCsd(parseCsd(passiveCsd), 'English')),
@@ -309,9 +413,33 @@ try {
   const rowAt = new Map()
   for (const row of byGraph.values()) rowAt.set(row.index, row)
   function statsAt(index) {
-    const row = rowAt.get(index)
+    const row = rowAt.get(index) ?? statsRow(index)
     if (!row || !row.statIds.length) return []
-    return renderBlock(enChain, row.statIds, row.values).lines
+    return renderBlock(enChain, row.statIds, row.values).lines.map((line) => line.replace(/\\n/g, '\n'))
+  }
+  function statsRow(index) {
+    const refs = passives.cols.Stats?.[index]
+    const statIds = Array.isArray(refs)
+      ? refs.filter((row) => row != null).map((row) => String(statIdByRow[row] ?? '')).filter(Boolean)
+      : []
+    const values = []
+    for (let n = 1; n <= statIds.length; n++) {
+      values.push(Number(passives.cols[`Stat${n}Value`]?.[index] ?? 0))
+    }
+    return { index, statIds, values }
+  }
+  function grantedSkillOf(index) {
+    const gemRow = passives.cols.GrantedSkill?.[index]
+    if (gemRow == null || gemRow < 0 || !skillGems || !baseItems) return undefined
+    const itemRow = skillGems.cols.BaseItemType?.[gemRow]
+    if (itemRow == null || itemRow < 0) return undefined
+    const typeLine = String(baseItems.cols.Name?.[itemRow] ?? '')
+    return typeLine ? { typeLine } : undefined
+  }
+  function flavourLines(index) {
+    const text = passives.cols.FlavourText?.[index]
+    if (!text) return undefined
+    return String(text).split(/\r\n|\n/).filter(Boolean)
   }
 
   function semantic(skill) {
@@ -345,7 +473,33 @@ try {
       flavourText: c.FlavourText?.[i] ? String(c.FlavourText[i]) : undefined,
       ascendancy: c.Ascendancy?.[i],
       activeEffectImage: effectImageByRow.get(i),
+      unlockConstraint: unlockConstraintOf(i),
+      variantEffects: variantEffectsOf(i),
     }
+  }
+
+  function overrideRecord(graphId) {
+    const row = byGraph.get(graphId)
+    if (!row) return null
+    const i = row.index
+    const name = String(passives.cols.Name?.[i] ?? '')
+    if (!name || name.includes('[DNT')) return null
+    const record = {
+      id: String(passives.cols.Id?.[i] ?? ''),
+      skill: graphId,
+      name,
+      icon: iconPath(passives.cols.Icon_DDSFile?.[i]),
+      stats: statsAt(i),
+    }
+    const granted = grantedSkillOf(i)
+    if (!record.stats.length && granted) record.stats = [`Grants Skill: {${granted.typeLine}}`]
+    if (passives.cols.IsNotable?.[i]) record.isNotable = true
+    const ascRow = passives.cols.Ascendancy?.[i]
+    if (ascRow != null && asc.cols.Id?.[ascRow]) record.ascendancyId = String(asc.cols.Id[ascRow])
+    if (granted) record.grantedSkill = granted
+    const flavour = flavourLines(i)
+    if (flavour) record.flavourText = flavour
+    return record
   }
 
   // 职业 / 升华的节点显示覆盖：GGPK 的 ClassPassiveSkillOverrides、
@@ -466,6 +620,11 @@ try {
         if (sem.ascendancy != null && asc.cols.Id?.[sem.ascendancy]) {
           node.ascendancyId = String(asc.cols.Id[sem.ascendancy])
         }
+        if (sem.unlockConstraint) node.unlockConstraint = sem.unlockConstraint
+        if (sem.variantEffects) {
+          node.isMultipleChoiceVariant = true
+          node.variantEffects = sem.variantEffects
+        }
       }
       const classStart = layout.classStartIndex.get(n.skill)
       if (classStart) node.classStartIndex = classStart
@@ -585,7 +744,7 @@ try {
   }
   log(`  职业显示覆盖 ${classPairCount} 组，升华显示覆盖 ${ascPairCount} 组`)
 
-  // skillOverrides：normalizeGggTree 只消费 generic_attribute 开头的 3 项
+  // skillOverrides：属性三选一给 normalizeGggTree；变体选项给升华选择和 skillOverrides 对照。
   const skillOverrides = {}
   for (const pid of ['generic_attribute_dexterity', 'generic_attribute_strength', 'generic_attribute_intelligence_']) {
     const i = byId.get(pid)
@@ -601,6 +760,18 @@ try {
       stats: statsAt(i),
     }
   }
+  let variantOverrideCount = 0
+  for (const node of Object.values(nodes)) {
+    for (const effect of node.variantEffects ?? []) {
+      const key = String(effect.effect)
+      if (skillOverrides[key]) continue
+      const record = overrideRecord(effect.effect)
+      if (!record) continue
+      skillOverrides[key] = record
+      variantOverrideCount += 1
+    }
+  }
+  log(`  变体覆盖 ${variantOverrideCount} 项，解锁节点 ${Object.values(nodes).filter((node) => node.unlockConstraint).length} 个，变体节点 ${Object.values(nodes).filter((node) => node.isMultipleChoiceVariant).length} 个`)
 
   // jewelSlots：GGPK 全表所有 IsJewelSocket 的 graphId（含不在主树里的升华/替代槽位）
   const jewelSlots = []

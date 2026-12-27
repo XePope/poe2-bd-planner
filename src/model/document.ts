@@ -28,6 +28,8 @@ export type StageOwned = {
   planner_shared_stages?: string[]
   /** 合并记录里每个阶段原本的武器组；游戏不读，仅用于本工具导入还原。 */
   planner_shared_weapon_sets?: Record<string, WeaponSet>
+  /** 合并记录里每个阶段原本的变体选择；游戏不读。 */
+  planner_shared_variants?: Record<string, number>
 }
 
 export interface BuildPassive extends StageOwned {
@@ -35,6 +37,8 @@ export interface BuildPassive extends StageOwned {
   level_interval?: LevelInterval
   weapon_set?: WeaponSet
   additional_text?: string
+  /** 战争之课等变体节点选中的选项 skill；游戏不读。 */
+  planner_variant?: number
 }
 
 export interface BuildSupport {
@@ -288,8 +292,10 @@ function expandSharedPassives(planner: PlannerData, passives: BuildPassive[]): v
   for (const passive of passives) {
     const shared = passive.planner_shared_stages
     const sharedSets = passive.planner_shared_weapon_sets
+    const sharedVariants = passive.planner_shared_variants
     delete passive.planner_shared_stages
     delete passive.planner_shared_weapon_sets
+    delete passive.planner_shared_variants
     if (!shared?.length) {
       expanded.push(passive)
       continue
@@ -309,6 +315,12 @@ function expandSharedPassives(planner: PlannerData, passives: BuildPassive[]): v
         copy.weapon_set = weapon
       } else {
         delete copy.weapon_set
+      }
+      const variant = sharedVariants?.[stageId]
+      if (typeof variant === 'number' && Number.isFinite(variant)) {
+        copy.planner_variant = variant
+      } else if (sharedVariants) {
+        delete copy.planner_variant
       }
       expanded.push(copy)
     }
@@ -493,6 +505,20 @@ function passiveRecord(entry: unknown): BuildPassive | null {
   const text = optionalText(row.additional_text)
   if (text) {
     passive.additional_text = text
+  }
+  if (typeof row.planner_variant === 'number' && Number.isFinite(row.planner_variant)) {
+    passive.planner_variant = row.planner_variant
+  }
+  if (row.planner_shared_variants && typeof row.planner_shared_variants === 'object') {
+    const variants: Record<string, number> = {}
+    for (const [stageId, value] of Object.entries(row.planner_shared_variants)) {
+      if (typeof value === 'number' && Number.isFinite(value) && asString(stageId).trim()) {
+        variants[asString(stageId).trim()] = value
+      }
+    }
+    if (Object.keys(variants).length) {
+      passive.planner_shared_variants = variants
+    }
   }
   return passive
 }
@@ -704,6 +730,7 @@ export function copyStageTalent(
     const row = cloneRecord(passive)
     delete row.planner_shared_stages
     delete row.planner_shared_weapon_sets
+    delete row.planner_shared_variants
     return row
   })
   const stickers = (source.stickers ?? []).map((sticker) => cloneRecord(sticker))
@@ -1233,6 +1260,15 @@ function serializePassives(passives: BuildPassive[]): BuildPassive[] {
       if (Object.keys(weaponSets).length) {
         merged.planner_shared_weapon_sets = weaponSets
       }
+      const variants: Record<string, number> = {}
+      for (const entry of group) {
+        if (entry.planner_stage_id && typeof entry.planner_variant === 'number') {
+          variants[entry.planner_stage_id] = entry.planner_variant
+        }
+      }
+      if (Object.keys(variants).length) {
+        merged.planner_shared_variants = variants
+      }
     }
     out.push(merged)
   }
@@ -1252,6 +1288,12 @@ function serializePassive(passive: BuildPassive): BuildPassive {
   }
   if (passive.planner_shared_weapon_sets) {
     out.planner_shared_weapon_sets = passive.planner_shared_weapon_sets
+  }
+  if (passive.planner_shared_variants) {
+    out.planner_shared_variants = passive.planner_shared_variants
+  }
+  if (typeof passive.planner_variant === 'number') {
+    out.planner_variant = passive.planner_variant
   }
   if (passive.additional_text) {
     out.additional_text = passive.additional_text

@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>PoE2 BD 规划器 · 功能宣传</title>
+<style>
+  :root {
+    --bg: #0a0d13;
+    --bg-2: #101521;
+    --card: #141b28;
+    --line: #263044;
+    --gold: #d9a441;
+    --gold-soft: rgba(217, 164, 65, 0.14);
+    --text: #ece9e2;
+    --muted: #96a0b2;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1440px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { padding: 0 80px; }
+
+  /* Hero */
+  .hero {
+    position: relative;
+    padding: 96px 80px 88px;
+    background:
+      radial-gradient(900px 420px at 78% 20%, rgba(217, 164, 65, 0.16), transparent 70%),
+      radial-gradient(700px 360px at 12% 95%, rgba(56, 94, 150, 0.18), transparent 70%),
+      linear-gradient(180deg, #0d121d 0%, #0a0d13 100%);
+    border-bottom: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .hero::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(217,164,65,0.12) 1px, transparent 1px);
+    background-size: 28px 28px;
+    opacity: .25;
+    pointer-events: none;
+  }
+  .hero-inner { position: relative; z-index: 1; }
+  .kicker {
+    display: inline-flex; align-items: center; gap: 10px;
+    font-size: 20px; letter-spacing: 3px; color: var(--gold);
+    border: 1px solid rgba(217,164,65,.4);
+    background: var(--gold-soft);
+    padding: 8px 18px; border-radius: 999px;
+    margin-bottom: 34px;
+  }
+  .kicker::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); }
+  h1 { font-size: 72px; line-height: 1.16; font-weight: 800; letter-spacing: 1px; }
+  .hero h1 span { color: var(--gold); }
+  .subtitle { font-size: 30px; color: #c8ccd6; margin-top: 20px; font-weight: 500; }
+  .lead { font-size: 22px; color: var(--muted); margin-top: 22px; line-height: 1.7; max-width: 1080px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 38px; }
+  .tag {
+    font-size: 19px; color: #c9d0dc;
+    background: rgba(255,255,255,.04);
+    border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px 18px;
+  }
+
+  /* Section */
+  section { padding: 72px 80px; }
+  .sec-head { display: flex; align-items: baseline; gap: 18px; margin-bottom: 36px; }
+  .sec-num { font-size: 20px; color: var(--gold); letter-spacing: 2px; font-weight: 700; }
+  .sec-title { font-size: 38px; font-weight: 700; }
+  .sec-desc { font-size: 20px; color: var(--muted); margin-left: auto; }
+
+  .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 22px; }
+  .feature {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 30px 28px 32px;
+  }
+  .feature.highlight {
+    margin-bottom: 22px;
+    background: linear-gradient(110deg, rgba(217,164,65,.13), var(--card) 62%);
+    border-color: rgba(217,164,65,.45);
+    padding: 34px 34px 36px;
+  }
+  .feature .no {
+    font-size: 16px; color: var(--gold); letter-spacing: 2px; font-weight: 700; margin-bottom: 14px;
+  }
+  .feature h3 { font-size: 25px; margin-bottom: 18px; line-height: 1.45; }
+  .feature.highlight h3 { font-size: 30px; }
+  .feature p { font-size: 18px; line-height: 1.75; color: var(--muted); }
+
+  /* Showcase */
+  .showcase { background: var(--bg-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .shot {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+    margin-bottom: 40px;
+  }
+  .shot:last-child { margin-bottom: 0; }
+  .shot-head {
+    display: flex; align-items: center; gap: 20px;
+    padding: 26px 32px;
+    border-bottom: 1px solid var(--line);
+  }
+  .shot-idx {
+    width: 46px; height: 46px; flex: none;
+    display: grid; place-items: center;
+    border-radius: 10px;
+    background: var(--gold-soft); color: var(--gold);
+    border: 1px solid rgba(217,164,65,.35);
+    font-size: 22px; font-weight: 800;
+  }
+  .shot-title { font-size: 26px; font-weight: 700; }
+  .shot-sub { font-size: 19px; color: var(--muted); margin-left: auto; }
+  .shot img { display: block; width: 100%; height: auto; }
+
+  /* Side-by-side compare */
+  .compare { background: var(--bg-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); position: relative; overflow: hidden; }
+  .compare .sec-title { font-size: 32px; }
+  .compare::before {
+    content: "";
+    position: absolute; top: -160px; right: -120px; width: 620px; height: 620px;
+    background: radial-gradient(circle, rgba(217,164,65,.09), transparent 68%);
+    pointer-events: none;
+  }
+  .compare-list { position: relative; z-index: 1; display: grid; gap: 32px; }
+  .compare-pair {
+    position: relative;
+    height: var(--h, 430px);
+    background: #0b0e15;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  /* 规划器铺满底层，游戏内占左半并做斜切，交界处叠一道发光斜线 */
+  .compare-side { position: absolute; inset: 0; overflow: hidden; }
+  .compare-side.planner { z-index: 1; background: #0c111b; }
+  .compare-side.game {
+    z-index: 2; right: auto; width: 50%;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 56px) 100%, 0 100%);
+    background: #0b0e15;
+  }
+  .compare-side.game img,
+  .compare-side.planner img {
+    position: absolute; inset: 0;
+    display: block; width: 100%; height: 100%;
+    object-fit: cover; object-position: center top;
+  }
+  .compare-side.planner img { left: auto; right: 0; width: 50%; }
+  .compare-pair::after {
+    content: "";
+    position: absolute; left: calc(50% - 28px); top: 0; width: 2px; height: 100%;
+    background: linear-gradient(180deg, rgba(217,164,65,.25), var(--gold) 30%, #ffe3a8 55%, var(--gold) 80%, rgba(217,164,65,.25));
+    box-shadow: 0 0 18px 3px rgba(217,164,65,.5);
+    transform: translateX(-50%) skewX(var(--skew, -7.4deg));
+    pointer-events: none; z-index: 3;
+  }
+  .compare-side.game::after {
+    content: "";
+    position: absolute; inset: 0;
+    background: linear-gradient(90deg, rgba(10,13,19,.22), transparent 35%, rgba(10,13,19,.18));
+    pointer-events: none;
+  }
+  .compare-badge {
+    position: absolute; top: 22px; z-index: 4;
+    font-size: 16px; font-weight: 700; letter-spacing: 1px;
+    padding: 8px 16px; border-radius: 6px;
+    background: rgba(10,13,19,.78); border: 1px solid var(--line);
+    color: #c8ccd6;
+  }
+  .compare-badge.game { left: 26px; }
+  .compare-badge.planner { right: 26px; color: var(--gold); border-color: rgba(217,164,65,.45); }
+  .compare-label {
+    display: flex; align-items: center; gap: 18px;
+    margin-bottom: 18px; font-size: 20px; color: var(--gold); font-weight: 700;
+  }
+  .compare-label::before {
+    content: ""; display: inline-block; width: 46px; height: 14px;
+    background: var(--gold); clip-path: polygon(0 0, 100% 0, 78% 100%, 0 100%);
+  }
+  .compare-label span { color: var(--muted); font-weight: 400; font-size: 18px; }
+
+  /* Footer */
+  footer {
+    padding: 68px 80px 76px;
+    text-align: center;
+    background: linear-gradient(180deg, #0a0d13, #0d121d);
+  }
+  .footer-title { font-size: 32px; font-weight: 700; }
+  .footer-line { font-size: 21px; color: var(--muted); margin-top: 18px; line-height: 1.8; }
+  .footer-line b { color: var(--gold); font-weight: 700; }
+  .credit-note {
+    margin-top: 26px;
+    font-size: 18px; color: #a7b0c0;
+  }
+  .credit-note b { color: var(--gold); font-weight: 700; }
+</style>
+</head>
+<body>
+  <div class="hero">
+    <div class="hero-inner">
+      <div class="kicker">给流放之路 2 玩家的工具</div>
+      <h1>PoE2 <span>BD 规划器</span></h1>
+      <div class="subtitle">把攻略链接贴给 AI，直接变成能进游戏的 BD</div>
+      <div class="lead">
+        天赋路线提前排好，简繁随手切，宝石搜名字，装备词缀方向记在槽位里。开荒照着点。
+      </div>
+      <div class="tags">
+        <div class="tag">官方 .build，导出来直接进游戏</div>
+        <div class="tag">多阶段 + 过渡 BD</div>
+        <div class="tag">简繁随时切 · 一份 .build 两服用</div>
+        <div class="tag">网页版 + Windows exe</div>
+      </div>
+    </div>
+  </div>
+
+  <section>
+    <div class="sec-head">
+      <div class="sec-num">01 / WHY</div>
+      <div class="sec-title">开荒前，这几步能省不少事</div>
+      <div class="sec-desc">都是抄攻略时最费时间的几步</div>
+    </div>
+
+    <div class="feature highlight">
+      <div class="no">01 · MCP / 贴给 AI 自动提取</div>
+      <h3>复制链接和启动指令贴给 AI，自动帮你提取 BD 数据，开荒快人一步</h3>
+      <p>桌面版「关于」窗口点「复制启动指令」，连同攻略链接一起贴给本机 AI。它会读正文，按剧情章节把天赋、技能和装备写进官方 .build，导出后直接拖进游戏。外网繁体攻略也一样，AI 照着简繁技能表找对应 ID，不用你翻译宝石名。</p>
+    </div>
+
+    <div class="grid2">
+      <div class="feature">
+        <div class="no">02 · 天赋 / 多阶段路线</div>
+        <h3>开荒前就把天赋路线选好了，还支持顺序标注、中间换过渡 BD</h3>
+        <p>按剧情章节把路线排成几个阶段，Ctrl+Shift 点天赋加顺序贴纸，树上标着 1、2、3，开荒照着点就行。顺序不对就拖右侧列表，双击贴纸还能写备注。练到一半想换过渡 BD，复制那个阶段改，成型路线不动。标完能导出成 PNG 存下来。</p>
+      </div>
+      <div class="feature">
+        <div class="no">03 · 技能 / 简繁双语</div>
+        <h3>简体 / 繁体一键切换，技能宝石再也不会不知道叫啥名字</h3>
+        <p>右上角切简体或繁体，技能宝石、辅助宝石、天赋节点一起换名字。.build 里存的是 ID，不分简繁，国际服趟完同一份文件国服接着用。</p>
+      </div>
+      <div class="feature">
+        <div class="no">04 · 宝石搜索页</div>
+        <h3>按名字、分类和切割等阶找宝石，点一下就放进技能组</h3>
+        <p>加技能或换辅助宝石时打开宝石搜索页，搜名字最快，也能按武器类型、元素和切割等阶筛。已装备的宝石单独列在一边，不容易漏或重复。切到繁体搜国际服攻略里的名字也认，不用再去翻技能链接。</p>
+      </div>
+      <div class="feature">
+        <div class="no">05 · 装备 / 词缀方向</div>
+        <h3>词缀方向直接记在装备格子里，开荒玩新 BD 不用来回切窗口看信息</h3>
+        <p>纸娃娃每个槽位能填传奇名和补充文字，比如「点伤或物理伤害优先」。按阶段分开记，开新 BD 时照着这一页配，不用一边打图一边切窗口翻攻略。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="compare">
+    <div class="sec-head">
+      <div class="sec-num">02 / SIDE BY SIDE</div>
+      <div class="sec-title">再也不用开着浏览器来回切窗口看 BD 文档</div>
+      <div class="sec-desc">左边游戏里，右边规划器</div>
+    </div>
+    <div class="compare-list">
+      <div>
+        <div class="compare-label">切割技能宝石 <span>游戏里翻等阶，这边搜名字直接点，简繁随时切</span></div>
+        <div class="compare-pair" style="--h:620px;--skew:-5.16deg">
+          <div class="compare-side game">
+            <span class="compare-badge game">游戏内 · 宝石切割</span>
+            <img src="game-gems.png" alt="游戏内宝石切割" />
+          </div>
+          <div class="compare-side planner">
+            <span class="compare-badge planner">规划器 · 宝石搜索页</span>
+            <img src="06-gem-search.png" alt="宝石搜索页" />
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="compare-label">查看装备 <span>游戏里逐件核对，这边按阶段记在格子里</span></div>
+        <div class="compare-pair" style="--h:460px;--skew:-6.94deg">
+          <div class="compare-side game">
+            <span class="compare-badge game" style="top:auto;bottom:18px">游戏内 · 装备栏</span>
+            <img src="game-equipment.png" alt="游戏内装备栏" />
+          </div>
+          <div class="compare-side planner">
+            <span class="compare-badge planner">规划器 · 装备规划</span>
+            <img src="04-equipment.jpg" alt="装备规划" />
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="compare-label">查看天赋 <span>游戏里对着攻略找，这边照 1、2、3 点，还能导出图片</span></div>
+        <div class="compare-pair" style="--h:360px;--skew:-8.84deg">
+          <div class="compare-side game">
+            <span class="compare-badge game">游戏内 · 天赋树</span>
+            <img src="game-tree.png" alt="游戏内天赋树" />
+          </div>
+          <div class="compare-side planner">
+            <span class="compare-badge planner">规划器 · 顺序标注</span>
+            <img src="02-tree.jpg" alt="天赋顺序标注" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="showcase">
+    <div class="sec-head">
+      <div class="sec-num">03 / SURFACES</div>
+      <div class="sec-title">界面长这样</div>
+      <div class="sec-desc">用示例 BD 截的，可以对照着看</div>
+    </div>
+
+    <div class="shot">
+      <div class="shot-head">
+        <div class="shot-idx">01</div>
+        <div class="shot-title">概览 · 阶段排在一张表里</div>
+        <div class="shot-sub">按章节拆，换过渡 BD 复制一份接着改</div>
+      </div>
+      <img src="01-overview.png" alt="概览" />
+    </div>
+
+    <div class="shot">
+      <div class="shot-head">
+        <div class="shot-idx">02</div>
+        <div class="shot-title">天赋 · 1、2、3 照着点</div>
+        <div class="shot-sub">贴纸指向节点、拖动改顺序，右侧合并天赋效果</div>
+      </div>
+      <img src="02-tree.jpg" alt="天赋" />
+    </div>
+
+    <div class="shot">
+      <div class="shot-head">
+        <div class="shot-idx">03</div>
+        <div class="shot-title">宝石搜索页 · 搜名字，简繁随时切</div>
+        <div class="shot-sub">搜索框 + 分类 + 切割等阶分组，已装备宝石单独列出</div>
+      </div>
+      <img src="06-gem-search.png" alt="宝石搜索页" />
+    </div>
+
+    <div class="shot">
+      <div class="shot-head">
+        <div class="shot-idx">04</div>
+        <div class="shot-title">装备 · 词缀方向记在格子里</div>
+        <div class="shot-sub">按阶段写传奇名和方向，开新 BD 不用来回翻</div>
+      </div>
+      <img src="04-equipment.jpg" alt="装备" />
+    </div>
+  </section>
+
+  <footer>
+    <div class="footer-title">用着顺手的话，来群里聊两句</div>
+    <div class="footer-line">
+      作者：<b>XePope</b> &nbsp;·&nbsp; QQ 群：<b>1031411700</b><br />
+      源码：github.com/XePope/poe2-bd-planner
+    </div>
+    <div class="credit-note">示例 BD 信息来源于 B 站大佬 <b>大K</b></div>
+  </footer>
+</body>
+</html>
