@@ -10,7 +10,7 @@
 
 排版源文件和截图素材在 `docs/promo/source/`，改完后运行 `npm run promo` 重新生成 PNG 母版与 JPG 展示版。
 
-## 为什么玩家会用这个
+## 你为什么需要他？
 
 ### 把攻略链接和启动指令贴给 AI，自动拆成 BD 直接进游戏
 
@@ -58,6 +58,14 @@ npm run dev
 ```
 
 浏览器打开 `http://127.0.0.1:5174`。首次使用如果没有数据缓存，先执行 `npm run build` 生成本地数据。
+
+发布到 GitHub Pages：
+
+```bash
+npm run publish:pages
+```
+
+它会编译网页版，更新 `gh-pages` 分支并推送。线上地址是 `https://xepope.github.io/poe2-bd-planner/`。只想先在本地更新 `gh-pages`、暂不推送时，加上 `-- --no-push`。
 
 ### 桌面版
 

@@ -8,6 +8,7 @@
     "postinstall": "node scripts/patch-tree-react.mjs",
     "build": "node scripts/package-release.mjs",
     "build:web": "tsc -b && vite build",
+    "publish:pages": "node scripts/publish-pages.mjs",
     "test": "vitest run",
     "preview": "vite preview",
     "patch:tree-react": "node scripts/patch-tree-react.mjs",

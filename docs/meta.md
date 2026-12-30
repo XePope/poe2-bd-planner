@@ -140,6 +140,17 @@ npm run build -- --force
 
 立绘与金环从本机客户端资源完整重建，产出 `data/icons/centre` 与 `src/generated/centre-art.json`；ffmpeg 需要在 PATH 里。资源定位、权威映射和拼图尺寸见 [DATA-EXTRACTION.md](DATA-EXTRACTION.md#5-中文宝石图标与立绘)。升华图对不上天赋树时脚本报错停下。
 
+## GitHub Pages
+
+```
+npm run publish:pages
+npm run publish:pages -- --no-push
+```
+
+脚本：`scripts/publish-pages.mjs`
+
+先执行与 `npm run build:web` 相同的类型检查和 Vite 打包，再把 `dist/` 写进孤儿分支 `gh-pages`。工作树放在 `.cache/gh-pages`，`master` 不用切走。内容没变时不新建提交。默认推送到 `origin`，并确认仓库的 Pages 来源是 `gh-pages` 根目录。线上地址是 `https://xepope.github.io/poe2-bd-planner/`。`--no-push` 只更新本地 `gh-pages`。
+
 ## 桌面 exe
 
 ```
