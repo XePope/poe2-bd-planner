@@ -144,7 +144,7 @@ Build
 
 图标源文件是 `src-tauri/icons/icon.svg`，导出多尺寸 PNG 和 `icon.ico`，同时用于窗口和 exe 文件图标。窗口标题、尺寸与图标配置在 `src-tauri/tauri.conf.json`。
 
-Rust 依赖库把编译机的绝对路径写进 panic 文本，`strip` 去不掉这些字符串常量。`.cargo/config.toml` 用 `--remap-path-prefix` 在编译期把本机用户目录替换成占位符，产物里没有本机源码路径。PE 资源的 `CompanyName` 由 `src-tauri/tauri.conf.json` 的 `bundle.publisher` 指定为 `XePope`。`identifier`（`com.xepope.poe2-bd-planner`）保持不变，WebView 数据目录和已保存的草稿不受影响。
+Rust 依赖库把编译机的绝对路径写进 panic 文本，`strip` 去不掉这些字符串常量。`.cargo/config.toml` 用 `--remap-path-prefix` 在编译期把本机用户目录替换成占位符，产物里没有本机源码路径。PE 资源的 `CompanyName` 由 `src-tauri/tauri.conf.json` 的 `bundle.publisher` 指定为 `XePope`。`identifier` 为 `com.xepope.poe2-bd-planner`，WebView 数据目录按此标识隔离，旧标识下的草稿不沿用。
 
 
 
